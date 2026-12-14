@@ -80,20 +80,20 @@ fun SettingsScreen(
                     Card(
                         onClick = {},
                         modifier = Modifier.fillMaxWidth(),
-                        shape = CardDefaults.shape(shape = RoundedCornerShape(14.dp)),
+                        shape = CardDefaults.shape(shape = RoundedCornerShape(8.dp)),
                         colors = CardDefaults.colors(
                             containerColor = LiliSurface,
                             focusedContainerColor = LiliSurfaceVariant,
                         ),
-                        scale = CardDefaults.scale(focusedScale = 1.01f),
+                        scale = CardDefaults.scale(focusedScale = 1.04f),
                         border = CardDefaults.border(
                             border = Border(
                                 border = BorderStroke(1.dp, LiliSubtleBorder.copy(alpha = 0.6f)),
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(8.dp),
                             ),
                             focusedBorder = Border(
                                 border = BorderStroke(2.dp, LiliFocusBorder),
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(8.dp),
                             ),
                         ),
                     ) {

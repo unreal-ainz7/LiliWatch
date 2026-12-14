@@ -1,5 +1,7 @@
 package com.liliwatch.tv
 
+import android.content.Context
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -23,10 +25,14 @@ import com.liliwatch.tv.data.local.FavoriteEntity
 import com.liliwatch.tv.data.local.HistoryEntity
 import com.liliwatch.tv.data.local.LiliWatchDatabase
 import com.liliwatch.tv.ui.library.LibraryScreen
+import com.liliwatch.tv.ui.components.AnimeSamaConnectionScreen
 import com.liliwatch.tv.ui.components.RailDestination
 import com.liliwatch.tv.ui.player.Media3PlayerScreen
 import com.liliwatch.tv.ui.player.AnimeSamaWebViewScreen
 import com.liliwatch.tv.data.catalog.AnimeSamaPlaybackProvider
+import com.liliwatch.tv.data.catalog.AnimeSamaHttpClient
+import com.liliwatch.tv.data.catalog.AnimeSamaDomainConfig
+import com.liliwatch.tv.data.catalog.AnimeSamaDomainResolver
 import com.liliwatch.tv.data.catalog.filterAnimeSamaSeasonsForLanguage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,8 +49,10 @@ import com.liliwatch.tv.data.search.RoomAnimeSearchCache
 import com.liliwatch.tv.domain.model.Anime
 import com.liliwatch.tv.domain.model.Season
 import com.liliwatch.tv.domain.model.Episode
+import com.liliwatch.tv.domain.model.CatalogRow
 import com.liliwatch.tv.domain.model.catalogVersionOption
 import java.util.concurrent.CancellationException
+import java.io.IOException
 import com.liliwatch.tv.ui.details.DetailsScreen
 import com.liliwatch.tv.ui.episodes.EpisodesScreen
 import com.liliwatch.tv.ui.home.HomeScreen
@@ -55,13 +63,80 @@ import com.liliwatch.tv.ui.settings.SettingsScreen
 @Composable
 fun LiliWatchNavigation() {
     val context = LocalContext.current
+    val domainPreferences = remember(context) {
+        context.getSharedPreferences("anime_sama", Context.MODE_PRIVATE)
+    }
+    val animeSamaDomainConfig = remember(context) {
+        AnimeSamaDomainConfig(
+            domainPreferences.getString(
+                AnimeSamaDomainConfig.PREFERENCE_KEY,
+                AnimeSamaDomainConfig.DEFAULT_BASE_URL,
+            ) ?: AnimeSamaDomainConfig.DEFAULT_BASE_URL,
+        )
+    }
+    var domainStartupState by remember {
+        mutableStateOf(AnimeSamaStartupState.CONNECTING)
+    }
+    var domainStartupError by remember { mutableStateOf<String?>(null) }
+    var domainRetry by remember { mutableStateOf(0) }
+    var continueWithSavedDomain by remember { mutableStateOf(false) }
+
+    LaunchedEffect(animeSamaDomainConfig, domainRetry) {
+        domainStartupState = AnimeSamaStartupState.CONNECTING
+        domainStartupError = null
+        continueWithSavedDomain = false
+        try {
+            val resolvedBaseUrl = withContext(Dispatchers.IO) {
+                AnimeSamaDomainResolver().resolve()
+            }
+            animeSamaDomainConfig.update(resolvedBaseUrl)
+            domainPreferences.edit()
+                .putString(AnimeSamaDomainConfig.PREFERENCE_KEY, resolvedBaseUrl)
+                .apply()
+            domainStartupState = AnimeSamaStartupState.CONNECTED
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: IOException) {
+            Log.w("AnimeSamaDomain", "Could not resolve the current Anime-Sama domain.", error)
+            domainStartupError = error.message
+                ?.takeIf { it.isNotBlank() }
+                ?: "Le site relais n’a pas répondu."
+            domainStartupState = AnimeSamaStartupState.FAILED
+        }
+    }
+
+    if (domainStartupState == AnimeSamaStartupState.CONNECTING) {
+        AnimeSamaConnectionScreen(
+            isConnecting = true,
+            currentDomain = animeSamaDomainConfig.baseUrl,
+        )
+        return
+    }
+    if (domainStartupState == AnimeSamaStartupState.FAILED && !continueWithSavedDomain) {
+        AnimeSamaConnectionScreen(
+            isConnecting = false,
+            currentDomain = animeSamaDomainConfig.baseUrl,
+            errorMessage = "Vérification du domaine impossible : ${domainStartupError.orEmpty()}",
+            onRetry = { domainRetry++ },
+            onContinueWithCurrentDomain = { continueWithSavedDomain = true },
+        )
+        return
+    }
+
     val sessionManager = remember { PlaybackSessionManager() }
     val metadataProvider = remember { KitsuMetadataProvider() }
     val tmdbMetadataProvider = remember {
         TmdbMetadataProvider(BuildConfig.TMDB_READ_ACCESS_TOKEN)
     }
-    val animeSamaConnector = remember { AnimeSamaHtmlConnector() }
-    val animeSamaPlaybackProvider = remember { AnimeSamaPlaybackProvider() }
+    val animeSamaHttpClient = remember(animeSamaDomainConfig) {
+        AnimeSamaHttpClient(domainConfig = animeSamaDomainConfig)
+    }
+    val animeSamaConnector = remember(animeSamaHttpClient) {
+        AnimeSamaHtmlConnector(animeSamaHttpClient, animeSamaDomainConfig)
+    }
+    val animeSamaPlaybackProvider = remember(animeSamaHttpClient) {
+        AnimeSamaPlaybackProvider(animeSamaHttpClient)
+    }
     val database = remember(context) { LiliWatchDatabase.create(context) }
     val libraryDao = remember(database) { database.libraryDao() }
     val searchRepository = remember(metadataProvider, animeSamaConnector, libraryDao) {
@@ -77,6 +152,15 @@ fun LiliWatchNavigation() {
     var realCatalog by remember { mutableStateOf(emptyMap<String, Anime>()) }
     var realEntries by remember {
         mutableStateOf(emptyMap<String, com.liliwatch.tv.data.catalog.AnimeSamaSearchEntry>())
+    }
+    var catalogSeasonsByAnime by remember {
+        mutableStateOf(emptyMap<String, List<AnimeSamaSeason>>())
+    }
+    val homeRows = remember(realCatalog) {
+        realCatalog.values.toList()
+            .takeIf { it.isNotEmpty() }
+            ?.let { listOf(CatalogRow("recently-verified", "Animes vérifiés récemment", it)) }
+            .orEmpty()
     }
 
     fun switchTopLevel(target: NavKey) {
@@ -99,7 +183,7 @@ fun LiliWatchNavigation() {
         entryProvider = entryProvider {
             entry<HomeRoute> {
                 HomeScreen(
-                    rows = emptyList(),
+                    rows = homeRows,
                     onOpenSearch = { switchTopLevel(SearchRoute) },
                     onOpenSettings = { switchTopLevel(SettingsRoute) },
                     onOpenMyList = { switchTopLevel(MyListRoute) },
@@ -151,6 +235,8 @@ fun LiliWatchNavigation() {
                                 return@LaunchedEffect
                             }
                             val sourceSeasons = details.seasons.filter { it.contentType != "Scan" }
+                            catalogSeasonsByAnime = catalogSeasonsByAnime +
+                                (route.animeId to sourceSeasons)
                             val kitsuMatches = withContext(Dispatchers.IO) {
                                 metadataProvider.searchAll(current.title)
                             }
@@ -271,8 +357,12 @@ fun LiliWatchNavigation() {
                         detailsStatus = "Chargement de la version $requestedVersion…"
                         languageLoadJob = detailsScope.launch {
                             try {
+                                val sourceSeasons = catalogSeasonsByAnime[route.animeId].orEmpty()
                                 val seasons = withContext(Dispatchers.IO) {
-                                    animeSamaConnector.getSeasonsForLanguage(languageUrl)
+                                    animeSamaConnector.getSeasonsForLanguage(
+                                        languageUrl = languageUrl,
+                                        sourceSeasons = sourceSeasons,
+                                    )
                                 }
                                 val matchingSeasons = filterAnimeSamaSeasonsForLanguage(
                                     seasons,
@@ -536,6 +626,12 @@ fun LiliWatchNavigation() {
             }
         },
     )
+}
+
+private enum class AnimeSamaStartupState {
+    CONNECTING,
+    CONNECTED,
+    FAILED,
 }
 
 private suspend fun resolveKitsuSeason(

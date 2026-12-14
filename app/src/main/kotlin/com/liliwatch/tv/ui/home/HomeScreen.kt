@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
@@ -38,6 +37,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
+import androidx.tv.material3.Button
+import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Icon
@@ -53,6 +54,7 @@ import com.liliwatch.tv.ui.theme.LiliBackground
 import com.liliwatch.tv.ui.theme.LiliFocusBorder
 import com.liliwatch.tv.ui.theme.LiliPrimary
 import com.liliwatch.tv.ui.theme.LiliPrimaryContainer
+import com.liliwatch.tv.ui.theme.LiliSecondary
 import com.liliwatch.tv.ui.theme.LiliSurface
 import com.liliwatch.tv.ui.theme.LiliSurfaceVariant
 import com.liliwatch.tv.ui.theme.LiliTextMuted
@@ -92,7 +94,7 @@ fun HomeScreen(
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 24.dp),
+                contentPadding = PaddingValues(start = 48.dp, end = 48.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 item(key = "hero") {
@@ -109,9 +111,16 @@ fun HomeScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 56.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(LiliSurface)
+                                .padding(horizontal = 32.dp, vertical = 28.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
+                            Text(
+                                text = "Commencez votre découverte",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = LiliSecondary,
+                            )
                             Text(
                                 text = "Votre catalogue est vide",
                                 style = MaterialTheme.typography.headlineSmall,
@@ -122,6 +131,24 @@ fun HomeScreen(
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = LiliTextSecondary,
                             )
+                            Button(
+                                onClick = onOpenSearch,
+                                shape = ButtonDefaults.shape(shape = RoundedCornerShape(999.dp)),
+                                colors = ButtonDefaults.colors(
+                                    containerColor = LiliPrimary,
+                                    contentColor = Color(0xFF001D33),
+                                    focusedContainerColor = LiliSecondary,
+                                    focusedContentColor = Color(0xFF002023),
+                                ),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(Icons.Filled.Search, contentDescription = null)
+                                    Text("Rechercher un anime", style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
                         }
                     }
                 } else {
@@ -147,7 +174,7 @@ private fun HomeTopBar(onOpenSearch: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .height(72.dp)
-            .padding(horizontal = 24.dp, vertical = 12.dp),
+            .padding(horizontal = 48.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -190,25 +217,6 @@ private fun HomeTopBar(onOpenSearch: () -> Unit) {
         }
 
         Spacer(modifier = Modifier.weight(1f))
-
-        Card(
-            onClick = {},
-            modifier = Modifier.size(44.dp),
-            shape = CardDefaults.shape(shape = CircleShape),
-            colors = CardDefaults.colors(
-                containerColor = LiliSurface,
-                focusedContainerColor = LiliSurfaceVariant,
-            ),
-        ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Filled.Notifications,
-                    contentDescription = "Notifications",
-                    tint = LiliTextPrimary,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
 
         Card(
             onClick = onOpenSearch,

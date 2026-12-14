@@ -1,6 +1,11 @@
 package com.liliwatch.tv.ui.search
 
 import android.database.sqlite.SQLiteException
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -109,7 +114,9 @@ fun SearchScreen(
             )
         }
     }
-    val results = searchState.candidates
+    val results = searchState.candidates.filter {
+        it.availability == AnimeCatalogAvailability.AVAILABLE
+    }
     val isSearching = searchState.phase == AnimeSearchPhase.SEARCHING_KITSU ||
         searchState.phase == AnimeSearchPhase.VERIFYING_ANIME_SAMA
     val searchFailed = searchState.phase == AnimeSearchPhase.ERROR
@@ -143,7 +150,7 @@ fun SearchScreen(
             TvScreenHeader(
                 title = "Rechercher un anime",
                 subtitle = when {
-                    searchState.phase == AnimeSearchPhase.SEARCHING_KITSU -> "Identification des titres sur Kitsu…"
+                    searchState.phase == AnimeSearchPhase.SEARCHING_KITSU -> "Recherche simultanée Kitsu + Anime-Sama…"
                     searchState.phase == AnimeSearchPhase.VERIFYING_ANIME_SAMA -> "Vérification réelle sur Anime-Sama…"
                     searchFailed -> "Recherche indisponible"
                     else -> "Kitsu identifie · Anime-Sama vérifie la disponibilité"
@@ -259,7 +266,11 @@ fun SearchScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            if (results.isEmpty()) {
+            AnimatedVisibility(
+                visible = results.isEmpty(),
+                enter = fadeIn(tween(160)),
+                exit = fadeOut(tween(120)),
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -305,7 +316,12 @@ fun SearchScreen(
                         )
                     }
                 }
-            } else {
+            }
+            AnimatedVisibility(
+                visible = results.isNotEmpty(),
+                enter = fadeIn(tween(180)) + slideInHorizontally(tween(180)) { it / 24 },
+                exit = fadeOut(tween(120)),
+            ) {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),

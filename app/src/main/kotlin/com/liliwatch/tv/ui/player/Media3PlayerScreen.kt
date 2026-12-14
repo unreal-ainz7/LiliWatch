@@ -270,14 +270,14 @@ fun Media3PlayerScreen(
                             }
                             KeyEvent.KEYCODE_DPAD_LEFT,
                             KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                                mediaPlayer.seekTo((mediaPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
+                                mediaPlayer.seekTo((mediaPlayer.currentPosition - 5_000L).coerceAtLeast(0L))
                                 revealControls()
                                 true
                             }
                             KeyEvent.KEYCODE_DPAD_RIGHT,
                             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
                                 mediaPlayer.seekTo(
-                                    (mediaPlayer.currentPosition + 30_000L)
+                                    (mediaPlayer.currentPosition + 5_000L)
                                         .coerceAtMost(mediaPlayer.duration.coerceAtLeast(0L)),
                                 )
                                 revealControls()
@@ -327,13 +327,13 @@ fun Media3PlayerScreen(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(210.dp)
+                    .height(160.dp)
                     .background(
                         Brush.verticalGradient(
                             listOf(
                                 Color.Transparent,
-                                PlayerBackground.copy(alpha = 0.24f),
-                                PlayerBackground.copy(alpha = 0.52f),
+                                PlayerBackground.copy(alpha = 0.16f),
+                                PlayerBackground.copy(alpha = 0.34f),
                             ),
                         ),
                     ),
@@ -400,12 +400,12 @@ fun Media3PlayerScreen(
                     revealControls()
                 },
                 onRewind = {
-                    player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
+                    player.seekTo((player.currentPosition - 5_000L).coerceAtLeast(0L))
                     revealControls()
                 },
                 onForward = {
                     player.seekTo(
-                        (player.currentPosition + 30_000L)
+                        (player.currentPosition + 5_000L)
                             .coerceAtMost(player.duration.coerceAtLeast(0L)),
                     )
                     revealControls()
@@ -619,8 +619,8 @@ private fun PlaybackControls(
                         Spacer(Modifier.size(if (compact) 34.dp else 42.dp))
                     }
                     PlayerIconButton(
-                        glyph = "−10",
-                        label = "Reculer de 10 secondes",
+                        glyph = "−5",
+                        label = "Reculer de 5 secondes",
                         compact = compact,
                         onFocused = onInteraction,
                         onClick = onRewind,
@@ -635,8 +635,8 @@ private fun PlaybackControls(
                         onClick = onPlayPause,
                     )
                     PlayerIconButton(
-                        glyph = "+30",
-                        label = "Avancer de 30 secondes",
+                        glyph = "+5",
+                        label = "Avancer de 5 secondes",
                         compact = compact,
                         onFocused = onInteraction,
                         onClick = onForward,
@@ -761,8 +761,8 @@ private fun PlayerIconButton(
     onClick: () -> Unit,
 ) {
     val buttonSize = when {
-        primary && compact -> 46.dp
-        primary -> 56.dp
+        primary && compact -> 42.dp
+        primary -> 48.dp
         compact -> 34.dp
         else -> 42.dp
     }
@@ -792,10 +792,10 @@ private fun PlayerIconButton(
                 Icon(
                     imageVector = Icons.Filled.PlayArrow,
                     contentDescription = null,
-                    modifier = Modifier.size(if (compact) 22.dp else 26.dp),
+                    modifier = Modifier.size(if (compact) 20.dp else 24.dp),
                 )
             } else {
-                Canvas(Modifier.size(if (compact) 16.dp else 18.dp)) {
+                Canvas(Modifier.size(if (compact) 15.dp else 16.dp)) {
                     val barWidth = size.width * 0.28f
                     val gap = size.width * 0.18f
                     val left = (size.width - (barWidth * 2f + gap)) / 2f
@@ -1182,16 +1182,16 @@ private fun PlayerActionButton(
     }
 }
 
-private val PlayerBackground = Color(0xFF08090D)
-private val PlayerSurface = Color(0xFF141620)
-private val PlayerSurfaceContainer = Color(0xFF191B25)
-private val PlayerSurfaceHigh = Color(0xFF2E303B)
-private val PlayerPrimary = Color(0xFF7950F2)
-private val PlayerSecondary = Color(0xFFCDBDFF)
-private val PlayerOnSurface = Color(0xFFF5F5F7)
-private val PlayerMuted = Color(0xFFA5A7B3)
-private val PlayerOutline = Color(0xFF2E303B)
-private val PlayerErrorText = Color(0xFFFFDAD8)
+private val PlayerBackground = Color(0xFF090B10)
+private val PlayerSurface = Color(0xFF11151D)
+private val PlayerSurfaceContainer = Color(0xFF181E29)
+private val PlayerSurfaceHigh = Color(0xFF263042)
+private val PlayerPrimary = Color(0xFF19A7FF)
+private val PlayerSecondary = Color(0xFF25D9E8)
+private val PlayerOnSurface = Color(0xFFF7F8FC)
+private val PlayerMuted = Color(0xFFA7B0C0)
+private val PlayerOutline = Color(0xFF2B313C)
+private val PlayerErrorText = Color(0xFFFFB4AB)
 
 private data class VideoQuality(val height: Int) {
     val label: String

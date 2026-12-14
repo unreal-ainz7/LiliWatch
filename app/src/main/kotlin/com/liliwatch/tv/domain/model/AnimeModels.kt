@@ -1,6 +1,7 @@
 package com.liliwatch.tv.domain.model
 
 import androidx.compose.ui.graphics.Color
+import java.util.Locale
 
 /**
  * Represents an anime entry in the LiliWatch domain layer.
@@ -91,11 +92,18 @@ enum class PlaybackLanguage(val label: String) {
     VQC("VQC"),
 }
 
-fun catalogVersionOption(language: String): String? = when {
-    language.equals("VOSTFR", ignoreCase = true) -> "VOSTFR"
-    language.startsWith("VF", ignoreCase = true) -> "VF"
-    else -> null
-}
+fun catalogVersionOption(language: String): String? =
+    when (language.trim().uppercase(Locale.ROOT)) {
+        "VOSTFR" -> "VOSTFR"
+        "VF", "VF1", "VF2" -> "VF"
+        "VA" -> "VA"
+        "VJ" -> "VJ"
+        "VAR" -> "VAR"
+        "VKR" -> "VKR"
+        "VCN" -> "VCN"
+        "VQC" -> "VQC"
+        else -> null
+    }
 
 /**
  * Represents a player choice for a specific episode.

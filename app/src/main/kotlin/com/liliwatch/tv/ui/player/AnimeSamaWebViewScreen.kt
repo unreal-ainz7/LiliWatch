@@ -46,6 +46,7 @@ fun AnimeSamaWebViewScreen(
     var pageLoaded by remember { mutableStateOf(false) }
     var noVideo by remember { mutableStateOf(false) }
     val allowedHost = runCatching { URI(url).host?.lowercase() }.getOrNull()
+    val allowedAnimeSamaRoot = allowedHost?.removePrefix("www.")
 
     LaunchedEffect(url, pageLoaded) {
         if (pageLoaded) return@LaunchedEffect
@@ -86,13 +87,18 @@ fun AnimeSamaWebViewScreen(
                             val scheme = request.url.scheme?.lowercase()
                             val host = request.url.host?.lowercase()
                             if (scheme != "https" || host.isNullOrBlank()) return true
-                            val allowedEmbed = host.endsWith(".anime-sama.tv") ||
+                            val allowedAnimeSama = allowedAnimeSamaRoot != null &&
+                                (host == allowedAnimeSamaRoot ||
+                                    host == "www.$allowedAnimeSamaRoot" ||
+                                    host.endsWith(".$allowedAnimeSamaRoot"))
+                            val allowedEmbed = allowedAnimeSama ||
+                                host.endsWith(".anime-sama.tv") ||
                                 host.endsWith(".ansembed.net") ||
                                 host.endsWith(".vidmoly.net") ||
                                 host.endsWith(".vidmoly.to") ||
                                 host.endsWith(".uqload.co") ||
                                 host.endsWith(".uqload.io")
-                            return host != allowedHost && !allowedEmbed
+                            return !allowedEmbed
                         }
 
                         override fun onPageFinished(view: WebView, finishedUrl: String) {

@@ -1,6 +1,11 @@
 package com.liliwatch.tv.data.catalog
 
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import com.liliwatch.tv.domain.model.catalogVersionOption
 import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
@@ -9,6 +14,81 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AnimeSamaHtmlConnectorTest {
+    @Test
+    fun findsAndVerifiesAnAnimeFromItsHyphenatedSlug() = runTest {
+        val requests = mutableListOf<String>()
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val path = chain.request().url.encodedPath
+                requests += path
+                val html = if (path.endsWith("/saison1/vostfr/")) {
+                    """<script>var eps1 = ["lien:episode-1"];</script>"""
+                } else {
+                    """
+                    <html><head>
+                      <title>Beast Tamer | Anime-Sama - Catalogue</title>
+                      <meta property="og:title" content="Beast Tamer | Anime-Sama">
+                      <meta property="og:image" content="https://images.example/beast-tamer.jpg">
+                      <meta name="description" content="Beast Tamer synopsis">
+                    </head><body>
+                      <script>panneauAnime("Saison 1", "saison1/vostfr");</script>
+                    </body></html>
+                    """.trimIndent()
+                }
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(html.toResponseBody())
+                    .build()
+            }
+            .build()
+        val domain = AnimeSamaDomainConfig(BASE_URL)
+        val httpClient = AnimeSamaHttpClient(
+            client = client,
+            minimumRequestIntervalMs = 0L,
+            domainConfig = domain,
+        )
+        val connector = AnimeSamaHtmlConnector(httpClient, domain)
+
+        val match = connector.findBySlug("beast-tamer")
+
+        assertEquals("beast-tamer", match?.entry?.slug)
+        assertEquals("Beast Tamer", match?.entry?.title)
+        assertEquals(true, match?.details?.hasCatalogEpisodes)
+        assertEquals(
+            listOf(
+                "/catalogue/beast-tamer/",
+                "/catalogue/beast-tamer/saison1/vostfr/",
+            ),
+            requests,
+        )
+    }
+
+    @Test
+    fun rejectsInvalidDirectSlugsBeforeMakingARequest() = runTest {
+        val requests = AtomicInteger()
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                requests.incrementAndGet()
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body("<html/>".toResponseBody())
+                    .build()
+            }
+            .build()
+        val connector = AnimeSamaHtmlConnector(
+            AnimeSamaHttpClient(client = client, minimumRequestIntervalMs = 0L),
+        )
+
+        assertNull(connector.findBySlug("../beast-tamer"))
+        assertEquals(0, requests.get())
+    }
+
     @Test
     fun searchSkipsQueriesShorterThanTwoCharacters() = runTest {
         val connector = AnimeSamaHtmlConnector()
@@ -71,6 +151,28 @@ class AnimeSamaHtmlConnectorTest {
     }
 
     @Test
+    fun ignoresCommentedTemplateSeasonDeclarations() {
+        val document = Jsoup.parse(
+            """
+            <script>
+              /* panneauAnime("nom", "saison1/vostfr"); */
+              panneauAnime("Saison 1", "saison1/vostfr");
+            </script>
+            """.trimIndent(),
+            "$BASE_URL/catalogue/solo-leveling/",
+        )
+
+        val seasons = parseAnimeSamaCatalogSeasons(
+            document,
+            "solo-leveling",
+            "$BASE_URL/catalogue/solo-leveling/",
+        )
+
+        assertEquals(1, seasons.size)
+        assertEquals("Saison 1", seasons.single().name)
+    }
+
+    @Test
     fun episodeParserSkipsEmptySlotsAndKeepsCatalogEpisodeNumbers() {
         val episodes = parseAnimeSamaEpisodeReferences(
             """"lien:episode-1", "", "lien:episode-3", "not-a-catalogue-reference"""",
@@ -122,6 +224,8 @@ class AnimeSamaHtmlConnectorTest {
               <a href="../vostfr"><span>VOSTFR</span></a>
               <a href="../vf"><span>VF</span></a>
               <a href="../vf2"><span>VF2</span></a>
+              <a href="../va"><span>VA</span></a>
+              <a href="../vkr"><span>VKR</span></a>
             </div>
             """.trimIndent(),
             seasonUrl,
@@ -129,8 +233,10 @@ class AnimeSamaHtmlConnectorTest {
 
         assertEquals(
             mapOf(
-                "VOSTFR" to "$BASE_URL/catalogue/one-piece/saison1/vostfr",
-                "VF" to "$BASE_URL/catalogue/one-piece/saison1/vf",
+                "VOSTFR" to "$BASE_URL/catalogue/one-piece/saison1/vostfr/",
+                "VF" to "$BASE_URL/catalogue/one-piece/saison1/vf/",
+                "VA" to "$BASE_URL/catalogue/one-piece/saison1/va/",
+                "VKR" to "$BASE_URL/catalogue/one-piece/saison1/vkr/",
             ),
             parseAnimeSamaLanguageUrls(document),
         )
@@ -172,6 +278,68 @@ class AnimeSamaHtmlConnectorTest {
     }
 
     @Test
+    fun mapsEveryKnownSeasonToTheSelectedLanguageWithoutChangingItsNumber() {
+        val sourceSeasons = listOf(
+            AnimeSamaSeason(
+                "Saison 1",
+                "$BASE_URL/catalogue/solo-leveling/saison1/vostfr/",
+                "VOSTFR",
+                seasonNumber = 1,
+            ),
+            AnimeSamaSeason(
+                "Saison 2",
+                "$BASE_URL/catalogue/solo-leveling/saison2/vostfr/",
+                "VOSTFR",
+                seasonNumber = 2,
+            ),
+        )
+
+        listOf("vf", "va", "vkr").forEach { language ->
+            val seasons = mapAnimeSamaSeasonsForLanguage(
+                sourceSeasons,
+                "$BASE_URL/catalogue/solo-leveling/saison1/$language/",
+            )
+
+            assertEquals(listOf(1, 2), seasons.map { it.seasonNumber })
+            assertEquals(listOf("Saison 1", "Saison 2"), seasons.map { it.name })
+            assertTrue(seasons.all { it.language == language.uppercase() })
+            assertEquals(
+                listOf(
+                    "$BASE_URL/catalogue/solo-leveling/saison1/$language/",
+                    "$BASE_URL/catalogue/solo-leveling/saison2/$language/",
+                ),
+                seasons.map { it.url },
+            )
+        }
+    }
+
+    @Test
+    fun keepsOnlyLanguageRoutesWithRealEpisodeReferences() = runTest {
+        val seasonOne = AnimeSamaSeason(
+            "Saison 1",
+            "$BASE_URL/catalogue/solo-leveling/saison1/vf/",
+            "VF",
+            seasonNumber = 1,
+        )
+        val seasonTwo = AnimeSamaSeason(
+            "Saison 2",
+            "$BASE_URL/catalogue/solo-leveling/saison2/vf/",
+            "VF",
+            seasonNumber = 2,
+        )
+        val confirmed = confirmAnimeSamaSeasonsWithEpisodes(
+            seasons = listOf(seasonOne, seasonTwo),
+            loadedSeasonUrl = seasonOne.url,
+            loadedSeasonHtml = """<script>var eps1 = ["lien:ep1"];</script>""",
+        ) { url ->
+            assertEquals(seasonTwo.url, url)
+            """<script>var eps1 = [""];</script>"""
+        }
+
+        assertEquals(listOf(seasonOne), confirmed)
+    }
+
+    @Test
     fun parsesSearchResultsFromCurrentAnimeSamaMarkup() {
         val html = """
             <a href="https://anime-sama.tv/catalogue/one-piece/" class="asn-search-result">
@@ -182,7 +350,6 @@ class AnimeSamaHtmlConnectorTest {
 
         val entries = parseAnimeSamaSearchResults(
             html = html,
-            query = "One Piece",
             baseUrl = "https://anime-sama.tv",
         )
 
@@ -200,7 +367,6 @@ class AnimeSamaHtmlConnectorTest {
                   <div><h3 class="asn-search-result-title"><mark>Blue Lock</mark></h3></div>
                 </a>
             """.trimIndent(),
-            query = "blue lock",
             baseUrl = BASE_URL,
         )
 
@@ -208,14 +374,13 @@ class AnimeSamaHtmlConnectorTest {
     }
 
     @Test
-    fun searchTitleFilteringPreservesUnicodeAndRomajiTitles() {
+    fun searchResultsKeepAlternateTitlesForRepositoryMatching() {
         val entries = parseAnimeSamaSearchResults(
             html = """
                 <a href="/catalogue/shingeki-no-kyojin/">
                   <h3>Shingeki no Kyojin</h3>
                 </a>
             """.trimIndent(),
-            query = "Shingeki-no-Kyojin",
             baseUrl = BASE_URL,
         )
 
@@ -227,10 +392,19 @@ class AnimeSamaHtmlConnectorTest {
                   <h3>進撃の巨人</h3>
                 </a>
             """.trimIndent(),
-            query = "進撃の巨人",
             baseUrl = BASE_URL,
         )
         assertEquals("shingeki-no-kyojin", japaneseEntries.single().slug)
+
+        val detailedAlias = parseAnimeSamaSearchResults(
+            html = """
+                <a href="/catalogue/frieren/">
+                  <h3>Frieren: Beyond Journey's End</h3>
+                </a>
+            """.trimIndent(),
+            baseUrl = BASE_URL,
+        )
+        assertEquals("Frieren: Beyond Journey's End", detailedAlias.single().title)
     }
 
     @Test
@@ -276,10 +450,12 @@ class AnimeSamaHtmlConnectorTest {
     }
 
     @Test
-    fun versionOptionsNormalizeOnlyKnownFrenchVersions() {
+    fun versionOptionsNormalizeSupportedCatalogVersions() {
         assertEquals("VF", catalogVersionOption("vf2"))
         assertEquals("VOSTFR", catalogVersionOption("Vostfr"))
-        assertNull(catalogVersionOption("VA"))
+        assertEquals("VA", catalogVersionOption("va"))
+        assertEquals("VKR", catalogVersionOption("VKR"))
+        assertNull(catalogVersionOption("unknown"))
     }
 
     @Test

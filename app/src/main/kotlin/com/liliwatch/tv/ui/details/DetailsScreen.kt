@@ -286,7 +286,7 @@ fun DetailsScreen(
                     )
                     if (versionOptions.isEmpty()) {
                         Text(
-                            text = "VF et VOSTFR ne sont pas confirmées pour cet anime.",
+                            text = "Aucune version audio n’est confirmée pour cet anime.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = LiliTextMuted,
                         )
