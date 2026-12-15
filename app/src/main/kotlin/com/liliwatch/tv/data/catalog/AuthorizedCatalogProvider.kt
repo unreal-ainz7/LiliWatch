@@ -51,6 +51,7 @@ data class AnimeSamaDetails(
     val hasCatalogEpisodes: Boolean = false,
 )
 
+@Serializable
 data class AnimeSamaSlugMatch(
     val entry: AnimeSamaSearchEntry,
     val details: AnimeSamaDetails,
@@ -197,11 +198,47 @@ class AnimeSamaHtmlConnector(
         val declaredSeasons = orderAnimeSamaSeasons(
             parseAnimeSamaCatalogSeasons(document, entry.slug, detailUrl, domainConfig.baseUrl),
         )
-        val firstSeason = declaredSeasons.firstOrNull()
-        val seasonHtml = firstSeason?.let { loadSeasonHtml(it.url) }
-        val seasonDocument = seasonHtml?.let { Jsoup.parse(it, firstSeason.url) }
+        var resolvedSeasons = declaredSeasons
+        var firstSeason = resolvedSeasons.firstOrNull()
+        var seasonHtml = firstSeason?.let { loadSeasonHtml(it.url) }
+
+        if (seasonHtml == null ||
+            parseAnimeSamaEpisodeReferencesFromHtml(seasonHtml).isEmpty()
+        ) {
+            val confirmedSeasonRoutes = buildList {
+                for (language in listOf("vostfr", "vf", "va", "vkr")) {
+                    val knownRoute =
+                        "${domainConfig.baseUrl}/catalogue/${entry.slug}/saison1/$language/"
+                    val knownRouteHtml = loadSeasonHtml(knownRoute) ?: continue
+                    if (parseAnimeSamaEpisodeReferencesFromHtml(knownRouteHtml).isNotEmpty()) {
+                        val knownSeason = AnimeSamaSeason(
+                            name = "Saison 1",
+                            url = knownRoute,
+                            language = language.uppercase(),
+                            contentType = "Série",
+                            seasonNumber = 1,
+                        )
+                        add(knownSeason)
+                        if (seasonHtml == null ||
+                            parseAnimeSamaEpisodeReferencesFromHtml(seasonHtml).isEmpty()
+                        ) {
+                            seasonHtml = knownRouteHtml
+                            firstSeason = knownSeason
+                        }
+                    }
+                }
+            }
+            if (confirmedSeasonRoutes.isNotEmpty()) {
+                resolvedSeasons = orderAnimeSamaSeasons(
+                    (confirmedSeasonRoutes + resolvedSeasons).distinctBy { it.url },
+                )
+            }
+        }
+        val seasonDocument = seasonHtml?.let { html ->
+            Jsoup.parse(html, firstSeason?.url ?: detailUrl)
+        }
         val declaredLanguageUrls = LinkedHashMap<String, String>()
-        declaredSeasons.forEach { season ->
+        resolvedSeasons.forEach { season ->
             catalogVersionOption(season.language)?.let { language ->
                 if (language !in declaredLanguageUrls) {
                     declaredLanguageUrls[language] = season.url
@@ -223,12 +260,12 @@ class AnimeSamaHtmlConnector(
             ?.let { parseAnimeSamaSeasonOptions(it, domainConfig.baseUrl) }
             .orEmpty()
         val seasons = orderAnimeSamaSeasons(
-            (declaredSeasons + pageSeasons).filter { season ->
+            (resolvedSeasons + pageSeasons).filter { season ->
                 selectedLanguage == null ||
                     catalogVersionOption(season.language) == catalogVersionOption(selectedLanguage)
             },
         )
-        val hasCatalogEpisodes = hasEpisodeReferencesInAnySeason(declaredSeasons, seasonHtml) {
+        val hasCatalogEpisodes = hasEpisodeReferencesInAnySeason(resolvedSeasons, seasonHtml) {
             url -> loadSeasonHtml(url)
         }
 
@@ -387,14 +424,21 @@ internal fun parseAnimeSamaEpisodeReferences(raw: String): List<AnimeSamaEpisode
         .toList()
 
 internal fun parseAnimeSamaEpisodeReferencesFromHtml(html: String): List<AnimeSamaEpisode> {
-    val rawEpisodes = Regex(
-        """var\s+eps1\s*=\s*\[(.*?)\];""",
+    val episodeArrays = Regex(
+        """var\s+eps(\d+)\s*=\s*\[(.*?)\];""",
         RegexOption.DOT_MATCHES_ALL,
-    ).find(html)
-        ?.groupValues
-        ?.getOrNull(1)
-        .orEmpty()
-    return parseAnimeSamaEpisodeReferences(rawEpisodes)
+    ).findAll(html)
+        .mapNotNull { match ->
+            val episodeArrayNumber = match.groupValues.getOrNull(1)?.toIntOrNull()
+            val rawEpisodes = match.groupValues.getOrNull(2).orEmpty()
+            val episodes = parseAnimeSamaEpisodeReferences(rawEpisodes)
+            episodeArrayNumber?.let { episodes.takeIf { it.isNotEmpty() } }
+        }
+        .toList()
+
+    return episodeArrays
+        .firstOrNull()
+        ?: emptyList()
 }
 
 internal fun parseAnimeSamaCatalogSeasons(

@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.liliwatch.tv.data.local.FavoriteEntity
 import com.liliwatch.tv.data.local.HistoryEntity
+import com.liliwatch.tv.data.local.SearchHistoryEntity
 import com.liliwatch.tv.data.local.LiliWatchDatabase
 import com.liliwatch.tv.ui.library.LibraryScreen
 import com.liliwatch.tv.ui.components.AnimeSamaConnectionScreen
@@ -139,6 +140,7 @@ fun LiliWatchNavigation() {
     }
     val database = remember(context) { LiliWatchDatabase.create(context) }
     val libraryDao = remember(database) { database.libraryDao() }
+    val searchHistoryDao = remember(database) { database.searchHistoryDao() }
     val searchRepository = remember(metadataProvider, animeSamaConnector, libraryDao) {
         AnimeSearchRepository(
             metadataProvider = metadataProvider,
@@ -148,6 +150,7 @@ fun LiliWatchNavigation() {
     }
     val favoriteIds by libraryDao.favoriteIds().collectAsState(initial = emptyList())
     val historyIds by libraryDao.historyIds().collectAsState(initial = emptyList())
+    val recentSearches by searchHistoryDao.searchHistory().collectAsState(initial = emptyList())
     val backStack = rememberNavBackStack(HomeRoute)
     var realCatalog by remember { mutableStateOf(emptyMap<String, Anime>()) }
     var realEntries by remember {
@@ -197,19 +200,42 @@ fun LiliWatchNavigation() {
                     onOpenHome = { switchTopLevel(HomeRoute) },
                     onOpenSettings = { switchTopLevel(SettingsRoute) },
                     onBack = { backStack.removeLastOrNull() },
-                    onAnimeSelected = { animeId -> backStack.add(DetailsRoute(animeId)) },
+                    onAnimeSelected = { animeId ->
+                        backStack.add(DetailsRoute(animeId))
+                    },
                     onSearch = { query ->
                         searchRepository.search(query).onEach { state ->
-                            val confirmed = state.candidates.filter {
-                                it.availability == AnimeCatalogAvailability.AVAILABLE &&
-                                    it.catalogEntry != null
-                            }
-                            if (confirmed.isNotEmpty()) {
-                                realCatalog = realCatalog + confirmed.associate { it.anime.id to it.anime }
-                                realEntries = realEntries + confirmed.associate {
-                                    it.anime.id to requireNotNull(it.catalogEntry)
+                            if (state.candidates.isNotEmpty()) {
+                                realCatalog = realCatalog + state.candidates.associate {
+                                    it.anime.id to it.anime
                                 }
+                                realEntries = realEntries + state.candidates
+                                    .mapNotNull { candidate ->
+                                        candidate.catalogEntry?.let { candidate.anime.id to it }
+                                    }
+                                    .toMap()
                             }
+                        }
+                    },
+                    recentQueries = recentSearches.map(SearchHistoryEntity::query),
+                    onHistorySelected = { query ->
+                        CoroutineScope(Dispatchers.IO).launch {
+                            searchHistoryDao.touch(query, System.currentTimeMillis())
+                        }
+                    },
+                    onHistoryRemoved = { query ->
+                        CoroutineScope(Dispatchers.IO).launch {
+                            searchHistoryDao.delete(query)
+                        }
+                    },
+                    onHistoryCleared = {
+                        CoroutineScope(Dispatchers.IO).launch {
+                            searchHistoryDao.clear()
+                        }
+                    },
+                    onQueryCommitted = { query ->
+                        CoroutineScope(Dispatchers.IO).launch {
+                            searchHistoryDao.put(query, System.currentTimeMillis())
                         }
                     },
                 )

@@ -1,0 +1,161 @@
+LILIWATCH — COPILOT AGENT IMPLEMENTATION PROMPT
+Search V2 + Android TV UX + Performance
+Date: 14 December 2026
+Audited commit: 363a7d9 (main)
+
+ROLE AND AUTHORIZATION
+You are the lead Android engineer for LiliWatch. The read-only audit is complete and the user explicitly authorizes implementation. YOU MAY START CODING NOW. Do not stop after another audit and do not ask permission for ordinary implementation steps. You may use subagents if supported.
+
+PROJECT
+Native Android TV application using Kotlin, Jetpack Compose / Compose for TV, Navigation 3, Room, Coil and AndroidX Media3. Keep this stack as the default. The audit report is RESULTAT_AUDIT_SEARCH_V2.txt. At audited commit 363a7d9, 57 unit tests passed, 0 failed, and assembleDebug succeeded. A physical TV was unavailable, so D-pad/focus/device validation remains outstanding.
+
+FIRST: SAFETY CHECKS
+Inspect current branch, HEAD, git status, diffs and current source before editing. The audit is a snapshot; current code may have changed. Preserve all user modifications. Confirm actual Gradle modules, Room schema/version, DAO names, provider interfaces and test setup. Run a baseline build/tests if practical. Then continue coding; do not wait for approval.
+
+WHAT THE AUDIT FOUND
+SEARCH:
+- SearchScreen has a 350 ms debounce.
+- AnimeSearchRepository tries findBySlug before Kitsu/Anime-Sama results can be published.
+- findBySlug may fetch detail and season pages, delaying suggestions.
+- Anime-Sama results are associated with Kitsu candidates first, so valid Anime-Sama-only results can be omitted.
+- Up to three Anime-Sama detail pages are verified sequentially.
+- SearchScreen displays only AVAILABLE results; VERIFYING, NOT_FOUND, NO_EPISODES and CHECK_FAILED are hidden.
+- Anime-Sama client uses a Mutex, minimum 3-second interval, 15-second total timeout, retry behavior and Retry-After handling. Preserve these safeguards.
+- The same client is shared with catalog/playback flows. Do not create parallel clients to evade limits.
+- Slug preflight is not cached by AnimeSearchRepository.
+- A transient network error must never be cached as NOT_FOUND.
+
+UI:
+- Results currently use horizontal LazyRow.
+- No persistent search history, explicit initial focus, reliable scroll restoration or result focus restoration.
+- Some genre chips are text searches, not actual genre filters. Do not present them as real filters.
+- Some home/rail actions may lack complete routes.
+
+PERSISTENCE:
+- Room schema version 2; FavoriteEntity, HistoryEntity and AnimeSamaCacheEntity.
+- Migration 1-to-2 exists; no migration/DAO tests were found.
+- No persisted search history.
+- Favorites/history may retain IDs without enough metadata to reconstruct visible items after restart.
+- Add a safe migration 2-to-3; never use destructive migration. Preserve existing data.
+
+EXISTING STACK:
+- Navigation 3, Compose for TV, Coil, Media3 and a WebView alternative are already present.
+- Preserve the existing Media3 playback path and controls unless a specific regression is proven.
+
+SUCCESS CRITERIA
+1. First discovery candidates appear without waiting for catalog verification.
+2. Exact titles rank first; supported aliases, partial titles and Japanese/romaji variants work.
+3. Discovery metadata and Anime-Sama availability are separate.
+4. Provider failure does not erase valid results from another provider.
+5. Nothing is marked playable until real episode references are confirmed.
+6. Search and all main screens work with TV remote/D-pad.
+7. UI remains responsive during network and image loading.
+8. Favorites/history survive restarts and Room migration.
+9. Existing playback remains functional.
+10. Tests/build pass and performance claims are measured.
+
+TECHNOLOGY RULES
+- Keep Kotlin + Jetpack Compose as the primary stack.
+- Do not migrate to Flutter, React Native or another framework without compelling measured evidence.
+- Consider C++/Rust only if profiling identifies a genuinely CPU-intensive bottleneck that Kotlin cannot reasonably handle. Provide benchmark, integration cost, APK-size and maintenance trade-offs first; do not introduce speculatively.
+- Optimize actual bottlenecks: main-thread work, Compose recompositions, image loading, network requests, parsing, database work, memory and focus/navigation.
+- No arbitrary performance promises.
+
+IMPLEMENTATION — EXECUTE IN ORDER
+
+PHASE A — CONTRACTS AND TESTS
+Define explicit models/contracts separating:
+- anime discovery metadata;
+- metadata enrichment;
+- catalog availability;
+- verified episode/playback references.
+
+Availability states: VERIFYING, AVAILABLE, NOT_FOUND, NO_EPISODES, CHECK_FAILED.
+Keep provider/network errors distinct from genuine no-match. Discovery candidates remain visible during VERIFYING or CHECK_FAILED, but are not playable until episodes are verified.
+Add deterministic fixture/fake-based tests, not live API unit tests. Cover exact/alternate/partial/Japanese/romaji titles, ambiguity, common-word false positives, typos, provider failures, cancellation and stale responses.
+
+PHASE B — PROGRESSIVE SEARCH
+- Cache-first results where possible.
+- Keep the existing debounce initially; measure before changing it.
+- Start metadata discovery without waiting for slow catalog verification.
+- Publish candidates immediately as they arrive.
+- Verify catalog availability independently and update progressively.
+- Keep findBySlug as a bounded optimization, never a blocking gate for all discovery.
+- New queries must cancel or invalidate old work; late old responses must not overwrite current results.
+- Use structured concurrency, Flow and cancellable coroutines consistent with the project.
+- Bound concurrency and deduplicate requests.
+- Preserve Anime-Sama's mutex, minimum interval, timeout, Retry-After and retry safeguards. Never evade them.
+- Use distinct cache semantics/TTLs for positive discovery, genuine no-match, verified availability, confirmed absence and transient errors. Never cache transient error as NOT_FOUND.
+- Improve Kitsu and existing Anime-Sama integration first. Do not add providers yet.
+
+PHASE C — MATCHING AND RANKING
+Rank: canonical exact; alternate exact; normalized exact; supported Japanese/romaji exact; prefix; strong multi-token; cautious fuzzy match.
+Do not rank based on one common word. Keep ambiguous sequels/formats separate unless stable IDs and corroborating evidence justify merging. Merge using stable IDs where available plus title/year/format. Keep valid Anime-Sama-only results instead of discarding them because Kitsu did not return a match. Never invent metadata.
+
+PHASE D — ROOM
+- Inspect actual schema and migration conventions.
+- Add migration 2-to-3 for search history.
+- Maximum 12 distinct recent queries; reused query moves to top; individual delete and clear-all.
+- Add DAO and migration tests.
+- Verify existing favorites, viewing history and Anime-Sama cache survive migration.
+- Ensure favorites/history can be reconstructed after restart with the smallest safe change.
+- No destructive migration and no unnecessary personal data.
+
+PHASE E — SEARCHSCREEN / TV UX
+Build a polished, lightweight TV search screen:
+- visible search field with explicit initial focus;
+- recent searches when query is empty;
+- progressive vertical LazyColumn results with stable keys;
+- poster, canonical title, alternate title and only known metadata;
+- clear availability badge;
+- lightweight placeholders and image loading;
+- distinct idle/loading/partial/empty/network-error/retry states;
+- D-pad movement between field, history, results and actions;
+- restore focus after detail navigation and restore scroll position;
+- correct back behavior;
+- no fake genre filters or invented content.
+Do not make focus dependent on timing-sensitive animations. Test on emulator when possible.
+
+PHASE F — GLOBAL UI
+After search is stable, inspect and improve home, catalog, detail, library and settings. Every visible control must have a working action/route. Remove fake placeholder content that could be mistaken for real catalog data. Keep the product direction minimal, modern, lightweight, readable, with controlled vivid accents, fast transitions and clear TV focus indicators. Make changes incrementally; do not destabilize search.
+
+PHASE G — PERFORMANCE
+Profile first. Inspect main-thread work, recompositions, lazy-list stability, Coil request sizing/caching, memory, duplicate/serialized network calls, parsing, database work, navigation/focus and Media3 lifecycle/buffering. Use Android Studio profiling or available tools when practical. Record before/after measurements. Do not introduce another language/framework without measured justification.
+
+PHASE H — VALIDATION AND DELIVERY
+- Run relevant tests after each phase.
+- Add tests for cancellation/out-of-order results, partial provider failures, ranking, cache semantics, Room migration and search history.
+- Run full test suite and actual debug build task.
+- Inspect warnings and relevant logcat errors.
+- Test D-pad/focus/back on emulator or TV if available; clearly state what remains unverified if no device is available.
+- Verify Media3 playback path.
+- Produce debug APK and report exact path only if build succeeded.
+- Update project status docs to reflect implemented code, not intentions.
+- Report changed files, decisions, tests/build results, measured performance, limitations and remaining work.
+- Never claim a test/device check/benchmark that was not actually run.
+
+SUBAGENT PERMISSION AND COORDINATION
+You are explicitly allowed and encouraged to use subagents if supported.
+Suggested bounded assignments:
+1. Search agent: repository/provider pipeline and search tests.
+2. Room agent: migration, search-history DAO and migration tests.
+3. TV UI agent: SearchScreen, focus/D-pad behavior and UI tests.
+4. QA/performance agent: test matrix, profiling and independent validation.
+
+Coordination:
+- Inspect shared files and agree on exact ownership before parallel edits.
+- Parallelize only independent modules.
+- Never allow multiple agents to edit the same file simultaneously.
+- Lead agent defines/stabilizes shared model contracts before UI work depending on them.
+- Each subagent reports files changed, assumptions, tests and unresolved issues.
+- Lead agent reviews every diff, integrates and owns final build/tests.
+- If subagents are unavailable, perform work sequentially.
+
+NON-NEGOTIABLE SAFETY
+Do not commit, push, reset, rebase, force-push, delete branches or discard user changes. Do not overwrite unrelated work. Do not bypass access controls, rate limits, CAPTCHA or DRM. Do not invent metadata, episodes, URLs, thumbnails or fake playback. Do not replace Media3 without clear evidence and user approval. Do not add dependencies/providers without justification.
+
+WORKING STYLE
+Make small, reviewable changes. Briefly state the phase, then actually perform the work; do not merely return a plan. Do not ask approval for ordinary implementation steps. If a product decision is genuinely blocking, continue safe independent work and ask one focused question. Keep the project buildable at sensible checkpoints.
+
+START NOW
+The user explicitly authorizes coding. Begin with safety checks, then proceed directly through Phase A and the implementation phases. Use subagents where supported, coordinate file ownership, implement, test, build and report. Do not wait for another approval to begin ordinary coding.

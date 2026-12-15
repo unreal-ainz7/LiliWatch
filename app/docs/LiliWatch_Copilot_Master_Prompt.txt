@@ -1,0 +1,436 @@
+LILIWATCH — COPILOT AGENT MASTER PROMPT
+SEARCH V2, ANDROID TV UX, PERFORMANCE AND SAFE IMPLEMENTATION
+
+Repository:
+https://github.com/unreal-ainz7/LiliWatch
+
+Primary technology:
+Kotlin + Jetpack Compose for Android TV.
+Existing data sources and playback integrations must be preserved unless
+inspection proves a specific change is necessary.
+
+REFERENCE DOCUMENT:
+Read the attached ARCHITECTURE_SEARCH_V2_REVISED.txt from top to bottom.
+Treat it as the proposed technical plan, but verify every claim against the
+current checked-out repository. The repository code and current build are the
+source of truth if the document is stale.
+
+You are explicitly AUTHORIZED to use Copilot sub-agents if the current
+environment supports them. Use them proactively for independent audits and
+bounded tasks. Follow the coordination rules below.
+
+============================================================
+MISSION
+============================================================
+
+Improve LiliWatch's anime discovery/search experience and overall Android TV
+UI/UX, taking inspiration from Streambert's responsive search and polished
+streaming experience, while keeping the implementation native Kotlin and
+Jetpack Compose.
+
+Streambert reference:
+https://github.com/truelockmc/streambert
+
+Study its product behavior and relevant source code as a UX reference only.
+Do not copy its React/Electron implementation or assume its backend architecture
+fits LiliWatch.
+
+Known user-visible problems:
+- Some anime appear under unexpected titles.
+- Some anime do not appear at all.
+- Search can take too long.
+- Suggestions should appear progressively as the user types.
+- Metadata discovery must not wait for Anime-Sama availability checks.
+- The overall UI prototype needs a substantial but controlled redesign.
+
+The target is not merely a search box that resolves a video URL. LiliWatch
+should first discover and identify anime, then separately report whether a
+real catalog entry and playable episodes have been verified.
+
+============================================================
+NON-NEGOTIABLE SAFETY AND PRESERVATION RULES
+============================================================
+
+1. Do not begin a broad refactor before completing the audit.
+2. Do not rewrite working backend functionality without evidence.
+3. Do not replace AndroidX Media3 or alter playback behavior unnecessarily.
+4. Do not invent anime metadata, seasons, episodes, thumbnails, URLs or
+   availability.
+5. Do not treat a guessed slug or URL as proof of catalog availability.
+6. Preserve Anime-Sama request serialization, minimum interval, timeouts,
+   bounded retries and applicable access rules.
+7. Do not bypass rate limits, access controls, CAPTCHA or DRM.
+8. Do not add AniList, TMDB or another provider until a benchmark demonstrates
+   a material improvement and its API terms/limits have been checked.
+9. Do not add dependencies without a documented reason and compatibility check.
+10. Do not overwrite the user's uncommitted work.
+11. Do not commit, push, reset, rebase or delete files unless explicitly asked.
+12. Never claim a test, build, device run or sub-agent task succeeded unless it
+    actually ran and its result is available.
+
+============================================================
+SUB-AGENT AUTHORIZATION AND COORDINATION
+============================================================
+
+You are authorized to spawn and use sub-agents where available. Use them for
+parallel, independent investigation first. Do not use parallel agents as an
+excuse for uncontrolled simultaneous edits.
+
+Create these bounded assignments:
+
+AGENT A — SEARCH PIPELINE AUDIT
+Read-only initially. Inspect query normalization, Kitsu search, Anime-Sama
+search/verification, repository orchestration, cache, cancellation, ranking,
+request timing and error handling. Return:
+- exact files/classes/methods;
+- observed current behavior;
+- evidence-backed root causes;
+- minimal proposed changes;
+- tests needed.
+Do not edit files during the audit.
+
+AGENT B — COMPOSE TV SEARCH UX AUDIT
+Read-only initially. Inspect SearchScreen, UI state, focus handling, D-pad,
+keyboard, navigation and loading/error/empty states. Return:
+- current interaction flow;
+- UX defects;
+- recommended Compose components/state model;
+- exact files likely to change;
+- TV test cases.
+Do not edit backend files.
+
+AGENT C — ROOM/PERSISTENCE AUDIT
+Read-only initially. Inspect actual Room version, entities, schema exports,
+migrations, cache, favorites, watch history and restart restoration. Return:
+- actual schema/version;
+- migration risks;
+- existing persistence defects;
+- safe migration proposal;
+- tests required.
+Do not modify database files during the audit.
+
+AGENT D — QA/PERFORMANCE AUDIT
+Read-only initially. Inspect Gradle modules, current tests, search timing,
+cancellation, recompositions, image loading and performance risks. Return:
+- baseline build/test status;
+- missing tests;
+- measurable instrumentation proposal;
+- regression risks;
+- acceptance checklist.
+Do not edit production code during the audit.
+
+COORDINATION RULES:
+- If sub-agents are unavailable, perform the same audits sequentially.
+- Ask all agents for evidence and file paths, not generic recommendations.
+- Do not allow two agents to edit the same file or shared architecture layer.
+- Do not delegate simultaneous edits to the search repository, shared result
+  model, navigation graph, Room database or design-system foundations.
+- After audit, the main agent must consolidate all reports and make the
+  architecture decisions.
+- Before delegated implementation, assign explicit, non-overlapping file
+  ownership to each agent.
+- Keep cross-cutting integration with the main agent.
+- Review every diff from every agent.
+- Run integration tests after merging work.
+- The main agent remains responsible for correctness and final validation.
+
+============================================================
+STAGE 0 — VERIFY THE REAL REPOSITORY
+============================================================
+
+1. Confirm repository, branch and current commit.
+2. Inspect git status; preserve all user changes.
+3. Read README, PROJECT_STATUS, AUDIT_REPORT, project plan and
+   ARCHITECTURE_SEARCH_V2_REVISED.txt if present.
+4. Inspect the actual source tree and Gradle modules.
+5. Verify documented claims against code.
+6. Run the existing baseline build and relevant tests before edits.
+7. Record pre-existing failures separately.
+
+Do not assume package names, filenames, dependency versions, Room schema
+version, navigation library or image library from documentation. Verify them.
+
+Deliver a concise audit with:
+- actual architecture;
+- current search sequence;
+- current SearchScreen filtering/display behavior;
+- provider request policies;
+- current Room schema and migrations;
+- current UI/navigation architecture;
+- baseline build/test results;
+- discrepancies between docs and code;
+- prioritized root causes.
+
+STOP after this audit and present the findings and implementation plan for
+approval. Do not make broad code changes in Stage 0.
+
+============================================================
+STAGE 1 — SEARCH CORRECTNESS AND CHARACTERIZATION TESTS
+============================================================
+
+Reproduce the reported defects before changing behavior.
+
+Test at minimum:
+- Beast Tamer;
+- Beastars;
+- One Piece;
+- Naruto;
+- Jujutsu Kaisen / JJK;
+- Dragon Ball Z / DBZ;
+- canonical and alternative titles;
+- Japanese/romaji titles when supplied by the provider;
+- partial prefixes;
+- punctuation/accents;
+- likely spelling errors;
+- ambiguous titles.
+
+Inspect whether failures originate from:
+- provider query semantics;
+- pagination/result limits;
+- title fields not being searched;
+- normalization;
+- ranking;
+- premature candidate truncation;
+- Anime-Sama verification;
+- cache key/TTL;
+- UI filtering that hides non-AVAILABLE results;
+- errors incorrectly converted to empty results.
+
+Add deterministic unit tests using fixtures/fakes. Do not make ordinary
+unit tests depend on live public APIs.
+
+============================================================
+STAGE 2 — SEARCH MODEL AND PROVIDER BOUNDARIES
+============================================================
+
+Separate these concepts:
+
+A. Discovery result:
+The anime identity and metadata returned by a discovery provider.
+
+B. Metadata enrichment:
+Poster, synopsis, year, format, genres and title variants, only when known.
+
+C. Catalog availability:
+The independently verified state of the Anime-Sama catalog.
+
+Use a provider-neutral metadata model only if the current Kitsu-specific
+coupling makes it necessary. Keep source IDs and provenance.
+
+Represent explicit availability states such as:
+VERIFYING, AVAILABLE, NOT_FOUND, NO_EPISODES and CHECK_FAILED.
+
+Represent provider errors separately from empty results. Partial success must
+remain visible.
+
+A selected discovery result may open a metadata detail view even when catalog
+availability is pending or unavailable. In that case:
+- show metadata only when known;
+- show the availability state clearly;
+- do not show unverified seasons/episodes;
+- disable playback until real catalog episodes are confirmed.
+
+Do not make a metadata result disappear merely because catalog verification
+failed.
+
+============================================================
+STAGE 3 — PROGRESSIVE SEARCH AND LATENCY
+============================================================
+
+Desired interaction:
+- input text updates immediately;
+- cached local suggestions can be filtered immediately, including for short
+  prefixes;
+- remote search uses a measured debounce around the existing 300–350 ms range;
+- first discovery results appear as soon as the provider returns them;
+- metadata enrichment and Anime-Sama verification proceed independently;
+- availability updates appear progressively;
+- older query responses can never overwrite newer query results.
+
+Use Kotlin coroutines/Flow and cancellation mechanisms appropriate to the
+existing architecture. Consider collectLatest and a monotonically increasing
+query generation ID as a defensive guard where justified.
+
+Do not issue a remote request for every keystroke without checking provider
+policies. Do not let short prefixes cause request floods.
+
+Keep Anime-Sama calls serialized through the existing shared client and
+preserve its minimum interval. Discovery providers must have their own
+documented rate limits and bounded concurrency.
+
+Measure separately:
+- input-to-UI-state update;
+- cache lookup;
+- first cached result;
+- each provider's response time;
+- first remote result;
+- catalog verification time;
+- cache hit/miss;
+- cancellations;
+- requests per user search.
+
+Do not claim a latency improvement without before/after measurements.
+
+============================================================
+STAGE 4 — RANKING, ALIASES AND MULTI-PROVIDER DECISION
+============================================================
+
+Rank exact canonical and alternative title matches above prefix, token and
+fuzzy matches.
+
+Use conservative fuzzy matching. A shared common word alone must not cause
+an unrelated anime to rank first.
+
+Retain internal match reason and confidence. Keep ambiguous candidates separate
+unless stable identifiers or strong title/year/format evidence supports a
+merge.
+
+First improve and benchmark the current Kitsu integration.
+
+Only then evaluate AniList or another anime metadata provider against a
+documented query corpus. Check current API terms, rate limits and reliability.
+Add it only if measured coverage/relevance improves enough to justify the
+additional complexity.
+
+Do not add TMDB merely because Streambert uses it: general movie/TV search is
+not automatically a better anime discovery source.
+
+============================================================
+STAGE 5 — CACHE, HISTORY AND ROOM
+============================================================
+
+Inspect the real Room schema and migrations before editing.
+
+If adding search history:
+- use an incremental migration;
+- test migration from every supported prior schema;
+- preserve existing favorites and watch history;
+- never use destructive migration as a shortcut;
+- limit history to 12 recent distinct queries;
+- support individual deletion and clear-all;
+- store no unnecessary personal data.
+
+Use separate cache policies for positive discovery results, short-lived
+no-result responses and verified catalog matches. Never cache a network error
+as NOT_FOUND. Bound cache size and cleanup work.
+
+Do not perform Room migration and broad UI redesign in the same change.
+
+============================================================
+STAGE 6 — SEARCH SCREEN REDESIGN
+============================================================
+
+Rebuild the search experience natively in the existing Jetpack Compose
+architecture.
+
+UX references:
+- Streambert for progressive search and result presentation;
+- Crunchyroll for anime-focused visual hierarchy;
+- Stremio for restrained, efficient browsing.
+
+Requirements:
+- clean dark UI consistent with LiliWatch identity;
+- clear search field and visible focus;
+- immediate input feedback;
+- recent searches when the field is empty;
+- TV-friendly vertical result list;
+- poster, title, useful alternative title and known year;
+- concise synopsis only when available;
+- explicit availability badge;
+- progressive loading;
+- useful empty/error/retry states;
+- D-pad and keyboard support;
+- focus restoration and scroll restoration;
+- no UI freeze while network work runs.
+
+Use the existing image library if possible. Avoid loading all posters at once.
+Use stable lazy-list keys and appropriate content types where relevant.
+
+Do not display fabricated genre chips or pretend they filter unless the
+underlying data supports actual filtering.
+
+============================================================
+STAGE 7 — GLOBAL UI/UX REDESIGN
+============================================================
+
+Only after Search V2 is stable, redesign the rest incrementally:
+
+HOME:
+- real featured content only;
+- real recent/popular sections only when supported by data;
+- no fake catalogue rows.
+
+CATALOGUE:
+- bounded/lazy data loading;
+- clear poster grid;
+- correct TV focus behavior.
+
+ANIME DETAILS:
+- separate metadata from catalog data;
+- show only known metadata;
+- show seasons/episodes only after verification.
+
+LIBRARY:
+- restore favorites and watch history after process restart;
+- handle unavailable metadata honestly.
+
+SETTINGS:
+- clean sections and fully focusable controls.
+
+PLAYER:
+- preserve Media3 and existing playback behavior;
+- only make justified UI/control improvements;
+- no fake fallback streams or URLs.
+
+============================================================
+STAGE 8 — PERFORMANCE AND QUALITY
+============================================================
+
+Profile before optimizing.
+
+Inspect:
+- Compose recompositions;
+- lazy list behavior;
+- image decode size/cache;
+- main-thread work;
+- memory retention/leaks;
+- startup;
+- scrolling and focus transitions.
+
+Avoid indiscriminate remember/derivedStateOf, unnecessary stability annotations,
+nested layouts and decorative animations.
+
+Run the actual Gradle tasks discovered in the project. If these tasks exist,
+run:
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug
+
+Also run relevant Room migration tests and UI tests where configured.
+
+A successful build is not proof that D-pad behavior works. Perform a TV
+emulator/device smoke test when available.
+
+============================================================
+DELIVERY GATES
+============================================================
+
+Work in small phases. At the end of each phase, report:
+- what changed;
+- exact files changed;
+- why each change was needed;
+- tests/build commands actually run;
+- pass/fail results;
+- known issues and risks;
+- next proposed phase.
+
+Do not proceed past a critical failing test without explaining whether it is
+pre-existing or introduced and isolating the cause.
+
+Update project documentation only after implementation has been verified.
+Keep the architecture document aligned with the actual code, not aspirational
+claims.
+
+FIRST ACTION:
+Use the authorized sub-agents for independent read-only audits if available.
+Verify the current repository and baseline. Then present a consolidated,
+evidence-based audit and phased plan. Do not begin the major refactor until
+the user approves the plan.

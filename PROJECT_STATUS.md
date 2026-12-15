@@ -96,6 +96,28 @@ Updated: December 13, 2026
 - The Anime-Sama detail request failed before an episode could be opened, so a real episode-to-player route was not tested.
 - ADB captures show a black video area during the HLS test; this may be a SurfaceView capture limitation or a rendering problem, so visible frame output is not claimed as verified.
 
+## Search V2 implementation
+
+- Discovery and catalog availability are now emitted as separate states in the search repository.
+- Kitsu candidates are published with `VERIFYING`; provider/detail failures become `CHECK_FAILED` without erasing valid discovery results.
+- Direct Anime-Sama slug lookup runs alongside discovery, remains bounded and caches confirmed/negative slug probes separately.
+- Anime-Sama-only results are verified directly and are not discarded solely because Kitsu has no matching candidate.
+- SearchScreen uses a vertical keyed `LazyColumn`, explicit availability labels, partial/error/loading states, search history callbacks, initial field focus and restored list/focus state.
+- Room schema moved from v2 to v3 with a non-destructive `2→3` migration and a search-history entity limited to 12 distinct queries.
+- Unit tests and debug APK compilation passed after integration.
+- No physical-TV D-pad or screenshot validation is claimed by this automated verification.
+- ADB validation reached the TV at `192.168.137.3:5555`, the debug APK installed and the app remained running.
+- D-pad navigation opened the Search route and moved the focus into the field; the exact Beast Tamer text input remains limited by the TV's AZERTY keyboard automation.
+
+## Beast Tamer episode detection correction
+
+- The live Beast Tamer detail and season routes return HTTP 200; the season page contains real `eps1`/`lien:` episode references.
+- Added direct Saison 1 route confirmation for VOSTFR, VF, VA and VKR when catalog declarations are absent or return no confirmed episode references.
+- Added cache key versions `v3` for slug and catalog availability mappings and removed long-lived `NO_EPISODES`/`CHECK_FAILED` mapping cache entries.
+- Added deterministic tests for episode arrays, later named episode arrays and details with no declared season panel.
+- Full unit tests and debug APK build pass after the correction.
+- TV navigation remains device-dependent; ADB captures were not enough to claim exact user text-entry or final playback validation.
+
 ## Remaining work
 
 - Repeat the catalog check with several titles to cover differing page layouts and version availability.

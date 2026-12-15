@@ -1,0 +1,535 @@
+LILIWATCH — RESULTAT DE L'AUDIT SEARCH V2
+========================================
+
+Date : 14 décembre 2026
+Statut : audit read-only termine
+Commit audite : 363a7d9
+Branche : main
+
+1. METHODE
+----------
+
+Cet audit a ete realise sur le depot local a partir du code reel, des fichiers
+de documentation, des tests unitaires, de la configuration Gradle et des
+ecrans Compose. Aucun fichier source n'a ete modifie.
+
+Les tests et la compilation ont ete verifies avant toute modification future.
+Le resultat actuel est :
+
+- 57 tests unitaires passes;
+- 0 test en echec;
+- assembleDebug reussi;
+- APK genere dans app/build/outputs/apk/debug/app-debug.apk.
+
+La television n'a pas ete disponible pendant cet audit. Le fonctionnement
+D-pad, les captures finales et les restaurations de focus ne sont donc pas
+actuellement verifies par un appareil dans cette session.
+
+
+2. ARCHITECTURE REELLEMENT PRESENTE
+-----------------------------------
+
+Navigation
+
+Navigation 3 est utilisee dans Navigation.kt. Les routes principales sont
+Accueil, Recherche, Fiche, Episodes, Choix du lecteur, Reglages, Ma liste et
+Historique. Le catalogue charge est conserve dans des cartes Compose et des
+maps en memoire dans Navigation.kt.
+
+Recherche
+
+Le parcours actuel est :
+
+1. SearchScreen attend 350 ms.
+2. AnimeSearchRepository normalise la requete et developpe certains alias.
+3. Le depot tente d'abord findBySlug avec le titre saisi transforme en slug.
+4. Puis Kitsu et la recherche textuelle Anime-Sama sont exposes simultanement.
+5. Les candidats Kitsu sont classes.
+6. Les resultats Anime-Sama sont associes aux candidats Kitsu.
+7. Jusqu'a trois fiches Anime-Sama sont verifiees successivement.
+8. L'interface ne conserve que les candidats AVAILABLE.
+
+Fichiers principaux :
+
+- app/src/main/kotlin/com/liliwatch/tv/ui/search/SearchScreen.kt
+- app/src/main/kotlin/com/liliwatch/tv/data/search/AnimeSearchRepository.kt
+- app/src/main/kotlin/com/liliwatch/tv/data/catalog/AuthorizedCatalogProvider.kt
+- app/src/main/kotlin/com/liliwatch/tv/data/catalog/AnimeSamaHttpClient.kt
+- app/src/main/kotlin/com/liliwatch/tv/data/catalog/AnimeSearchAliases.kt
+- app/src/main/kotlin/com/liliwatch/tv/data/metadata/MetadataProvider.kt
+
+Persistance
+
+Room utilise le schema de version 2 avec les entites :
+
+- FavoriteEntity;
+- HistoryEntity;
+- AnimeSamaCacheEntity.
+
+Fichiers principaux :
+
+- app/src/main/kotlin/com/liliwatch/tv/data/local/LocalStoragePlaceholders.kt
+- app/src/main/kotlin/com/liliwatch/tv/data/search/RoomAnimeSearchCache.kt
+
+Il existe une migration 1 vers 2 qui ajoute anime_sama_cache. Aucun test de
+migration Room ou DAO n'est present. Aucun historique de recherches n'est
+persiste. Il n'existe pas de progression d'episode ou de reprise video.
+
+Interface
+
+SearchScreen utilise une lazy row horizontale pour les resultats. Le reste
+de l'application utilise Compose for TV, Navigation 3, Coil pour les images,
+Media3 pour le lecteur direct et une WebView comme alternative.
+
+Le lecteur Media3 conserve ses controles, pistes, qualites, vitesse, pause,
+reprise, position et retour.
+
+
+3. DIAGNOSTIC DE LA LENTEUR
+---------------------------
+
+Cause principale : le slug direct est verifie avant que les recherches Kitsu
+et Anime-Sama ne soient lancees.
+
+findBySlug peut charger :
+
+- la fiche detail de l'anime;
+- une page de saison;
+- eventuellement d'autres saisons pour confirmer les episodes.
+
+Pendant ce temps, aucune suggestion progressive n'est publiee. La recherche
+peut donc attendre plusieurs requetes HTTP Anime-Sama avant d'afficher
+quelque chose.
+
+Le client Anime-Sama :
+
+- serialize les appels dans un Mutex;
+- applique un intervalle minimal de trois secondes;
+- utilise un timeout total de 15 secondes;
+- peut relancer une fois les erreurs temporaires;
+- peut attendre Retry-After.
+
+Ces protections sont utiles. Cependant, le preflight direct et les verifications
+sequentielles peuvent empiler les attentes. Le meme client est partage avec
+les requetes catalogues, le lecteur et d'autres flux.
+
+Kitsu utilise un cache en memoire, Room conserve un cache separe, mais la
+tentative slug directe n'est pas mise en cache par AnimeSearchRepository.
+Recherche et verification restent donc plus lentes que necessaire.
+
+
+4. DIAGNOSTIC DES TITRES MANQUANTS
+----------------------------------
+
+Les resultats Anime-Sama ne deviennent pas des candidats directement. Ils sont
+d'abord associes a des resultats Kitsu. Si aucun titre Kitsu ne correspond,
+le resultat Anime-Sama peut etre ignore.
+
+Cela produit des omissions lorsque :
+
+- Anime-Sama trouve un titre que Kitsu ne retourne pas parmi ses 20 premiers;
+- le titre Kitsu utilise des variantes absentes des champs utilises;
+- l'intitule est trop detaille, tres long ou tres different;
+- une faute d'orthographe ou une translitteration differe;
+- un anime existe sous un titre alternatif que le classement ne considere pas;
+- plusieurs suites ou formats rendent la correspondance ambigue.
+
+Le classement accepte des correspondances exactes, des prefixes, des mots
+commun et des scores flous. Un mot commun seul peut produire un mauvais
+candidat. Le seuil de correspondance Anime-Sama est fixe a 55. Les meilleures
+correspondances sont limitees a huit candidats Kitsu et trois fiches Anime-Sama.
+
+Une correction doit separer deux decisions :
+
+- est-ce que Kitsu a identifie un anime;
+- est-ce que Anime-Sama confirme reellement une fiche avec des episodes.
+
+
+5. DIAGNOSTIC DES RESULTATS INCOHERENTS
+---------------------------------------
+
+SearchScreen contient la ligne suivante de filtrage :
+
+it.availability == AnimeCatalogAvailability.AVAILABLE
+
+Ainsi, les candidats VERIFYING, NOT_FOUND, NO_EPISODES et CHECK_FAILED ne sont
+pas visibles.
+
+La navigation ajoute aussi seulement les candidats AVAILABLE au catalogue
+reel. Il est donc impossible d'ouvrir une fiche metadata pendant une
+verification ou lorsqu'une verification echoue.
+
+Cette separation UI empiete sur les besoins suivants :
+
+- decouvrir un anime avant de confirmer sa disponibilite;
+- conserver un resultat valide lorsqu'un fournisseur echoue;
+- distinguer aucun resultat de verification echouee;
+- proposer un etat partiel;
+- afficher un titre et une affiche meme sans fiche Anime-Sama confirme.
+
+Le cache doit distinguer une absence de catalogue de l'echec d'une requete
+reseau. Une erreur ne doit jamais etre stockee comme NOT_FOUND.
+
+
+6. DIAGNOSTIC DE LA RECHERCHE UI
+-------------------------------
+
+Constats actuels :
+
+- le debounce de 350 ms est present;
+- l'effet Compose est annule quand la saisie change;
+- les requetes ne commencent pas avant la fin du debounce;
+- le spinner peut apparaître avant l'envoi de la requete;
+- les filtres "Sci-Fi", "Action", "Fantasy" et "Mystere" sont de vraies
+  recherches textuelles, pas des filtres sur des genres reels;
+- les resultats sont horizontaux dans une LazyRow;
+- les cartes ne montrent pas clairement toutes les metadonnees utiles;
+- aucune recherche recente n'est sauvegardee;
+- aucun focus initial explicite n'est defini pour le champ;
+- aucune position de liste n'est restauree;
+- aucun test Compose ou D-pad n'est configure;
+- le bouton Ma liste du bandeau accueil peut etre sans action;
+- certaines actions du rail n'ont pas de route complete.
+
+Les besoins UI sont presentes dans l'architecture revisee : champ visible,
+historique, suggestions locales, liste verticale TV, etats distincts,
+badge de disponibilite, retry, focus, scroll, retour et test D-pad.
+
+
+7. DIAGNOSTIC DE ROOM ET DE REDDEMARRAGE
+----------------------------------------
+
+Le schema actuel est le numero 2. Favorites, History et AnimeSamaCache sont
+persistes. Aucune autre entite ne conserve le titre, le synopsis, l'affiche,
+les saisons ou les episodes apres redemarrage.
+
+Navigation collecte les identifiants de favoris et d'historique puis les
+associe a realCatalog en memoire :
+
+items = favoriteIds.mapNotNull { realCatalog[it] }
+
+Au redemarrage, realCatalog peut etre vide. Room peut contenir les
+identifiants, mais aucun objet Anime ne peut etre affiche sans recharger les
+metadonnees ou le catalogue.
+
+Pour un historique de visionnage reel, il faudra traiter episoide, saison,
+anime, derniere position et date. Le modele HistoryEntity actuel conserve
+seulement l'animeId.
+
+
+8. DIAGNOSTIC DE LA QA
+----------------------
+
+Tests presents :
+
+- recherche repository;
+- parsing catalogue;
+- client HTTP;
+- correspondances Kitsu;
+- provider TMDB;
+- domaines Anime-Sama.
+
+Tests absents :
+
+- migration Room;
+- DAO Room;
+- restauration apres redemarrage;
+- historique de requetes;
+- Compose UI;
+- navigation D-pad;
+- restauration de focus;
+- restauration de scroll;
+- vitesse progressive de recherche;
+- mesure des recompositions;
+- out-of-order et annulation avancee;
+- tests de performance TV.
+
+Le baseline passe. Cela prouve que le code compile et que les tests unitaires
+actuels passent. Cela ne prouve pas que l'interface TV soit correcte.
+
+
+9. ECARTS ENTRE DOCUMENTATION ET CODE
+-------------------------------------
+
+- Les anciens rapports mentionnent encore un faux depot comme source visible.
+  Ce faux depot a ete retire du runtime actuel.
+- Les anciens rapports mentionnent l'absence de Coil. Coil est deja present
+  pour les affiches et miniatures.
+- PROJECT_STATUS affirme que les candidats sont visibles pendant verification.
+  SearchScreen les masque actuellement.
+- Le cache, les tests et les classes reelles doivent rester la source de
+  verite.
+
+Les rapports d'audit et de statut doivent etre actualises apres validation de
+chaque phase.
+
+
+10. ARCHITECTURE SEARCH V2 PROPOSEE
+-----------------------------------
+
+Principe central
+
+Separar clairement :
+
+- decouverte;
+- enrichissement metadata;
+- verification catalogique;
+- lecture.
+
+Modeles proposes
+
+AnimeDiscoveryResult :
+
+- identifiant stable;
+- provider source;
+- titre canonique;
+- titres alternatifs;
+- annee connue;
+- format connu;
+- poster connu;
+- niveau de confiance.
+
+AnimeCatalogAvailability :
+
+- VERIFYING;
+- AVAILABLE;
+- NOT_FOUND;
+- NO_EPISODES;
+- CHECK_FAILED.
+
+Le candidat metadata reste visible independamment de la disponibilité. Le
+catalogue n'est considere AVAILABLE que lorsque des references d'episodes
+reelles ont ete confirmees.
+
+Flux propose
+
+1. Normaliser la saisie.
+2. Lire les resultats locaux/cache first.
+3. Construire au plus un slug direct Anime-Sama.
+4. Lancer simultanement la decouverte metadata et la verification directe.
+   Ne pas attendre la verification pour publier les resultats metadata.
+5. Rechercher Anime-Sama textuellement seulement si necessaire.
+6. Comparer les resultats aux titres metadata avec un classement explicite.
+7. Verifier au plus un nombre borne de fiches.
+8. Publier progressivement les transitions VERIFYING vers AVAILABLE,
+   NOT_FOUND, NO_EPISODES ou CHECK_FAILED.
+9. Si un fournisseur echoue, conserver les candidats des autres fournisseurs.
+10. Faire gagner toute nouvelle saisie sur les anciennes reponses.
+
+Fournisseurs
+
+Kitsu reste le fournisseur principal. AniList ne doit etre ajoute que si un
+benchmark documente un gain reel de couverture ou de titres alternatifs.
+Les limites et conditions actuelles de l'API doivent etre verifiees avant
+integration.
+
+TMDB ne doit pas devenir un moteur general de recherche. Il reste secondaire
+pour les miniatures apres correspondance exacte.
+
+
+11. CLASSEMENT ET AMBIGUITE
+---------------------------
+
+Priorite proposee :
+
+1. titre canonique exact;
+2. titre alternatif exact;
+3. titre normalise exact;
+4. titre japonais/romaji exact;
+5. correspondance de prefixe;
+6. correspondance forte de mots;
+7. faute proche uniquement apres confirmation prudente.
+
+Ne pas fusionner des titres uniquement sur un mot commun. Les matchs ambigus
+doivent rester distincts ou etre presentes comme plusieurs propositions.
+
+Une fusion inter-fournisseurs doit utiliser :
+
+- identifiants stables si disponibles;
+- titre normalise exact ou tres proche;
+- annee;
+- format TV, film, ONA, OVA;
+- niveau de confiance explicite.
+
+
+12. CACHE ET HISTORIQUE ROOM
+----------------------------
+
+Conserver Room. Securiser les cles par version du provider, requete normalisee
+et type de resultat.
+
+Politiques separees :
+
+- decouverte positive;
+- absence positive, avec TTL court;
+- correspondance Anime-Sama verifiee;
+- absence Anime-Sama negative;
+- erreur reseau, jamais mise en cache comme absence.
+
+Ajouter une migration 2 vers 3 pour l'historique des recherches.
+
+Historique propose :
+
+- maximum 12 requetes distinctes;
+- suppression individuelle;
+- effacement global;
+- requete reutilisee remonte en premier;
+- aucune autre information personnelle.
+
+Ajouter des tests de migration et de restauration de la bibliotheque.
+
+
+13. REFACTOR SEARCHSCREEN
+-------------------------
+
+Ecran cible :
+
+- fond sombre coherent;
+- champ recherche autofocus ou focus initial explicite;
+- liste verticale LazyColumn;
+- historique quand le champ est vide;
+- cartes poster/titre/alternative/annee/synopsis;
+- badge de disponibilite distinct;
+- placeholders legers;
+- etats vide, erreur, retry et resultat partiel;
+- stableKeys pour les lazy lists;
+- position de liste preservee au retour;
+- focus restaure sur le dernier resultat;
+- navigation D-pad complete;
+- pas de filtres genre inventes.
+
+Un resultat de decouverte avec CHECK_FAILED peut rester visible avec une
+indication explicite, mais ne doit pas ouvrir le lecteur ou annoncer une
+version disponible.
+
+
+14. PLAN DE REALISATION
+-----------------------
+
+Phase A - Contrats et tests
+
+- modeles de decouverte et disponibilite explicites;
+- tests deterministes sans API live;
+- tests des cas BeaST, Beastars, JJK, DBZ, One Piece et fautes;
+- tests d'annulation et de reponse obsolete.
+
+Phase B - Recherche progressive
+
+- cache first;
+- suggestions locales;
+- debounce mesure;
+- emission immediate des candidats;
+- annulation effective;
+- verification en parallele independante.
+
+Phase C - Kitsu et ranking
+
+- augmenter la couverture seulement si les tests le justifient;
+- limiter les requetes redondantes;
+- conserver les meilleures variantes de titres;
+- eviter les faux positifs de mot commun.
+
+Phase D - Anime-Sama
+
+- garder findBySlug comme verification rapide;
+- ne pas utiliser le slug comme preuve;
+- conserver cadence, timeout, retries et verrou;
+- verifier les episodes reels;
+- exclure les scans.
+
+Phase E - Room
+
+- migration 2 vers 3;
+- historique de recherche;
+- tests migration;
+- restauration fiable favoris/historique.
+
+Phase F - SearchScreen
+
+- historique;
+- liste verticale;
+- cartes de metadata;
+- etats de disponibilite;
+- focus et D-pad;
+- scroll/focus restoration.
+
+Phase G - Refonte globale
+
+- accueil;
+- catalogue;
+- fiches;
+- bibliotheque;
+- reglages;
+- conservations du lecteur Media3.
+
+Phase H - QA et TV
+
+- tests unitaires;
+- tests UI lorsque disponible;
+- build Gradle;
+- APK installe sur TV;
+- smoke test complet;
+- captures;
+- verification des logs.
+
+
+15. CRITERES D'ACCEPTATION
+--------------------------
+
+La recherche est consideree stable uniquement si :
+
+- le premier candidat peut apparaitre sans attendre la verification catalogue;
+- "Beast tamer" peut trouver Beast Tamer via slug direct puis recherche
+  approfondie si necessaire;
+- une erreur Anime-Sama ne masque pas un resultat de decouverte valide;
+- une erreur Kitsu ne transforme pas Anime-Sama en absence;
+- aucune fiche n'est marquee disponible avant verification d'episodes;
+- les scans ne deviennent pas des episodes anime;
+- une requete recente gagne toujours sur une ancienne;
+- la saisie rapide ne genere pas une rafale Anime-Sama;
+- l'historique survit au redemarrage;
+- le champ, les resultats et les dialogues sont utilisables au D-pad;
+- la fiche et l'episode selectionnes retrouvent leur focus au retour;
+- la TV ne gèle pas pendant la recherche.
+
+
+16. RISQUES ET PRECAUTIONS
+--------------------------
+
+Risques principaux :
+
+- changements HTML Anime-Sama;
+- augmentation involontaire du nombre de requetes;
+- faux positifs de fusion;
+- fausses disponibilites;
+- migration Room incorrecte;
+- perte de focus Compose;
+- regression du lecteur;
+- surconsommation d'images;
+- test d'une source reelle sans autorisation suffisante.
+
+Mesures :
+
+- conservation du client Anime-Sama et de sa cadence;
+- aucun contournement d'acces;
+- aucune URL inventee;
+- aucune fallback video factice;
+- tests avec fixtures;
+- migration Room testee;
+- D-pad teste sur emulateur et TV;
+- mesures avant/apres;
+- changements incrementaux.
+
+
+17. DECISION REQUISE AVANT IMPLEMENTATION
+-----------------------------------------
+
+Le travail suivant peut commencer apres approbation :
+
+- Phase A : contrats, tests et modele Search V2;
+- Phase B : recherche progressive;
+- Phase C : historique Room et restoration;
+- Phase D : redesign SearchScreen;
+- Phases E-G : redesign global et validation performance/TV.
+
+Aucun fichier source ne doit etre modifie avant cette approbation.

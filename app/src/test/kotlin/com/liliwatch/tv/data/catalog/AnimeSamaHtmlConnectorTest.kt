@@ -15,6 +15,78 @@ import org.junit.Test
 
 class AnimeSamaHtmlConnectorTest {
     @Test
+    fun findsSeasonOneEvenWhenCatalogDetailHasNoDeclaredSeasonPanel() = runTest {
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val path = chain.request().url.encodedPath
+                val html = if (path == "/catalogue/beast-tamer/saison1/vostfr/") {
+                    """<script>var eps1 = ["lien:135064","lien:135067","lien:135070"];</script>"""
+                } else {
+                    """
+                    <html><head>
+                      <title>Beast Tamer | Anime-Sama</title>
+                      <meta property="og:title" content="Beast Tamer | Anime-Sama">
+                      <meta name="description" content="Beast Tamer synopsis">
+                    </head><body></body></html>
+                    """.trimIndent()
+                }
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(html.toResponseBody())
+                    .build()
+            }
+            .build()
+        val domain = AnimeSamaDomainConfig(BASE_URL)
+        val connector = AnimeSamaHtmlConnector(
+            AnimeSamaHttpClient(
+                client = client,
+                minimumRequestIntervalMs = 0L,
+                domainConfig = domain,
+            ),
+            domain,
+        )
+
+        val match = connector.findBySlug("beast-tamer")
+
+        assertEquals("beast-tamer", match?.entry?.slug)
+        assertEquals(true, match?.details?.hasCatalogEpisodes)
+        assertEquals(1, match?.details?.seasons?.size)
+        assertEquals(1, match?.details?.seasons?.firstOrNull()?.seasonNumber)
+    }
+
+    @Test
+    fun detectsBeastTamerEpisodesWhenOnlyAlternateEpisodeArrayIsPresent() {
+        val episodes = parseAnimeSamaEpisodeReferencesFromHtml(
+            """
+            <script>
+            var eps1 = ["lien:135064", "lien:135067", "lien:135070"];
+            </script>
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf(1, 2, 3), episodes.map { it.number })
+        assertEquals("lien:135064", episodes.first().reference)
+    }
+
+    @Test
+    fun findsEpisodesInLaterNamedEpisodeArrays() {
+        val episodes = parseAnimeSamaEpisodeReferencesFromHtml(
+            """
+            <script>
+            var eps1 = ["", ""];
+            var eps2 = ["lien:281308", "lien:281309"];
+            </script>
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf(1, 2), episodes.map { it.number })
+        assertEquals("lien:281308", episodes.first().reference)
+    }
+
+    @Test
     fun findsAndVerifiesAnAnimeFromItsHyphenatedSlug() = runTest {
         val requests = mutableListOf<String>()
         val client = OkHttpClient.Builder()

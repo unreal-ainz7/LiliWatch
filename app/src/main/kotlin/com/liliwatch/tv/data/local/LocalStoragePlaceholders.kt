@@ -10,6 +10,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
@@ -31,6 +32,12 @@ data class AnimeSamaCacheEntity(
     @PrimaryKey val key: String,
     val payload: String,
     val expiresAt: Long,
+)
+
+@Entity(tableName = "search_history")
+data class SearchHistoryEntity(
+    @PrimaryKey val query: String,
+    val searchedAt: Long,
 )
 
 @Dao
@@ -63,17 +70,55 @@ interface LibraryDao {
     suspend fun markViewed(item: HistoryEntity)
 }
 
+@Dao
+abstract class SearchHistoryDao {
+    @Query("SELECT * FROM search_history ORDER BY searchedAt DESC, query ASC")
+    abstract fun searchHistory(): Flow<List<SearchHistoryEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    protected abstract suspend fun insert(item: SearchHistoryEntity)
+
+    @Query("UPDATE search_history SET searchedAt = :searchedAt WHERE query = :query")
+    protected abstract suspend fun updateSearchedAt(query: String, searchedAt: Long)
+
+    @Query(
+        "DELETE FROM search_history WHERE query NOT IN (" +
+            "SELECT query FROM search_history ORDER BY searchedAt DESC, query ASC LIMIT 12)",
+    )
+    protected abstract suspend fun trimToLimit()
+
+    @Transaction
+    open suspend fun put(query: String, searchedAt: Long) {
+        insert(SearchHistoryEntity(query = query, searchedAt = searchedAt))
+        trimToLimit()
+    }
+
+    @Transaction
+    open suspend fun touch(query: String, searchedAt: Long) {
+        updateSearchedAt(query, searchedAt)
+        trimToLimit()
+    }
+
+    @Query("DELETE FROM search_history WHERE query = :query")
+    abstract suspend fun delete(query: String)
+
+    @Query("DELETE FROM search_history")
+    abstract suspend fun clear()
+}
+
 @Database(
     entities = [
         FavoriteEntity::class,
         HistoryEntity::class,
         AnimeSamaCacheEntity::class,
+        SearchHistoryEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class LiliWatchDatabase : RoomDatabase() {
     abstract fun libraryDao(): LibraryDao
+    abstract fun searchHistoryDao(): SearchHistoryDao
 
     companion object {
         @Volatile
@@ -89,6 +134,16 @@ abstract class LiliWatchDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `search_history` (" +
+                        "`query` TEXT NOT NULL, `searchedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`query`))",
+                )
+            }
+        }
+
         fun create(context: Context): LiliWatchDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -96,7 +151,7 @@ abstract class LiliWatchDatabase : RoomDatabase() {
                     LiliWatchDatabase::class.java,
                     "liliwatch-library",
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }

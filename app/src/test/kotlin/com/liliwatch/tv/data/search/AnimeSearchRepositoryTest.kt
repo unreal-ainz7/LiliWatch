@@ -25,6 +25,23 @@ import java.util.concurrent.atomic.AtomicInteger
 @OptIn(ExperimentalCoroutinesApi::class)
 class AnimeSearchRepositoryTest {
     @Test
+    fun prefersAShortExactAlternativeTitleInSearchResults() = runTest {
+        val metadata = anime(
+            "beast-tamer",
+            "Yuusha Party wo Tsuihou Sareta Beast Tamer",
+            "TV",
+            listOf("Beast Tamer"),
+        )
+        val kitsu = FakeMetadataProvider(mapOf("beast tamer" to listOf(metadata)))
+        val catalog = FakeCatalogSource(searchFailure = IOException("offline"))
+
+        val result = repository(kitsu, catalog).search("Beast tamer").toList().last()
+
+        assertEquals("Beast Tamer", result.candidates.single().anime.title)
+        assertEquals(AnimeCatalogAvailability.CHECK_FAILED, result.candidates.single().availability)
+    }
+
+    @Test
     fun usesActualAnimeSamaUrlAndOnlyOpensVerifiedAvailability() = runTest {
         val metadata = anime("aot", "Attack on Titan", "TV", listOf("Shingeki no Kyojin"))
         val kitsu = FakeMetadataProvider(mapOf("attack on titan" to listOf(metadata)))
@@ -81,15 +98,19 @@ class AnimeSearchRepositoryTest {
     }
 
     @Test
-    fun surfacesAnimeSamaNetworkErrorsWithoutMarkingCandidatesUnavailable() = runTest {
+    fun keepsKitsuCandidatesWhenAnimeSamaSearchFails() = runTest {
         val metadata = anime("blue-lock", "Blue Lock", "TV", emptyList())
         val kitsu = FakeMetadataProvider(mapOf("blue lock" to listOf(metadata)))
         val catalog = FakeCatalogSource(searchFailure = IOException("offline"))
 
-        val result = repository(kitsu, catalog).search("Blue Lock").toList().last()
+        val states = repository(kitsu, catalog).search("Blue Lock").toList()
+        val result = states.last()
 
-        assertEquals(AnimeSearchPhase.ERROR, result.phase)
-        assertTrue(result.message.orEmpty().contains("Anime-Sama"))
+        assertTrue(states.any { state ->
+            state.candidates.any { it.availability == AnimeCatalogAvailability.VERIFYING }
+        })
+        assertEquals(AnimeSearchPhase.COMPLETE, result.phase)
+        assertEquals(AnimeCatalogAvailability.CHECK_FAILED, result.candidates.single().availability)
     }
 
     @Test
@@ -137,7 +158,8 @@ class AnimeSearchRepositoryTest {
     }
 
     @Test
-    fun triesHyphenatedCatalogUrlBeforeSearchEndpointAndUsesVerifiedEpisodes() = runTest {
+    fun usesCachedDirectSlugSuccessAlongsideCatalogSearchFailure() = runTest {
+        val cache = MemorySearchCache()
         val metadata = anime("beast-tamer", "Beast Tamer", "TV", emptyList())
         val entry = AnimeSamaSearchEntry(
             slug = "beast-tamer",
@@ -158,14 +180,54 @@ class AnimeSearchRepositoryTest {
             directMatches = mapOf("beast-tamer" to AnimeSamaSlugMatch(entry, details)),
             searchFailure = IOException("search endpoint returned an empty response"),
         )
+        val searchRepository = repository(kitsu, catalog, cache)
 
-        val result = repository(kitsu, catalog).search("Beast tamer").toList().last()
+        val result = searchRepository.search("Beast tamer").toList().last()
+        val cachedResult = repository(kitsu, catalog, cache).search("Beast tamer").toList().last()
 
         assertEquals(listOf("beast-tamer"), catalog.slugQueries)
-        assertTrue(catalog.queries.isEmpty())
+        assertEquals(listOf("Beast tamer", "Beast tamer"), catalog.queries)
         assertEquals(AnimeSearchPhase.COMPLETE, result.phase)
         assertEquals(AnimeCatalogAvailability.AVAILABLE, result.candidates.single().availability)
         assertEquals("as:beast-tamer", result.candidates.single().anime.id)
+        assertEquals(AnimeCatalogAvailability.AVAILABLE, cachedResult.candidates.single().availability)
+    }
+
+    @Test
+    fun keepsVerifiedPartialResultsWhenOneCatalogDetailsRequestFails() = runTest {
+        val quest = anime("dragon-quest", "Dragon Quest", "TV", emptyList())
+        val builders = anime("dragon-quest-builders", "Dragon Quest Builders", "TV", emptyList())
+        val entries = listOf(
+            AnimeSamaSearchEntry(
+                slug = "dragon-quest",
+                title = "Dragon Quest",
+                detailUrl = "https://anime-sama.tv/catalogue/dragon-quest/",
+                posterUrl = null,
+            ),
+            AnimeSamaSearchEntry(
+                slug = "dragon-quest-builders",
+                title = "Dragon Quest Builders",
+                detailUrl = "https://anime-sama.tv/catalogue/dragon-quest-builders/",
+                posterUrl = null,
+            ),
+        )
+        val kitsu = FakeMetadataProvider(mapOf("dragon quest" to listOf(quest, builders)))
+        val catalog = FakeCatalogSource(
+            entries = entries,
+            detailFailures = setOf("dragon-quest-builders"),
+        )
+
+        val result = repository(kitsu, catalog).search("Dragon Quest").toList().last()
+
+        assertEquals(AnimeSearchPhase.COMPLETE, result.phase)
+        assertEquals(
+            AnimeCatalogAvailability.AVAILABLE,
+            result.candidates.single { it.anime.kitsuId == "dragon-quest" }.availability,
+        )
+        assertEquals(
+            AnimeCatalogAvailability.CHECK_FAILED,
+            result.candidates.single { it.anime.kitsuId == "dragon-quest-builders" }.availability,
+        )
     }
 
     @Test
@@ -404,6 +466,7 @@ class AnimeSearchRepositoryTest {
         private val responses: Map<String, List<AnimeSamaSearchEntry>> = emptyMap(),
         private val searchDelayMs: Long = 0,
         private val directMatches: Map<String, AnimeSamaSlugMatch> = emptyMap(),
+        private val detailFailures: Set<String> = emptySet(),
     ) : AnimeSamaCatalogSearchSource {
         val queries = mutableListOf<String>()
         val slugQueries = mutableListOf<String>()
@@ -424,6 +487,7 @@ class AnimeSearchRepositoryTest {
 
         override suspend fun getDetails(entry: AnimeSamaSearchEntry): AnimeSamaDetails? {
             detailRequests.incrementAndGet()
+            if (entry.slug in detailFailures) throw IOException("details unavailable")
             return details[entry.slug] ?: AnimeSamaDetails(
                 slug = entry.slug,
                 title = entry.title,
