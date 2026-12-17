@@ -205,3 +205,16 @@ to infer a season URL when the catalog page declares none.
 - The authorization scope is based on the project owner's statement that it
   covers the returned Anime-Sama reader sources; it was not independently
   verified. No Streambert source list was integrated.
+
+## Reader-domain details — December 17, 2026
+
+- Each reader row now includes an on-demand `Infos` action. It resolves only
+  the requested reader and identifies the actual returned host as either a
+  direct video stream or a web player. The UI displays only the host, not URL
+  paths or query parameters, and reuses the resolved target if launched.
+- Unit tests cover host extraction, target type and invalid targets.
+- `.\gradlew.bat :app:compileDebugKotlin :app:testDebugUnitTest :app:assembleDebug`:
+  **BUILD SUCCESSFUL**. `git diff --check`: **PASS**.
+- TV verification of the new action remains pending: ADB could not reconnect
+  to `192.168.137.3:5555` during this run. The on-device display and D-pad
+  focus for the `Infos` action are not yet confirmed.

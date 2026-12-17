@@ -26,6 +26,12 @@ Updated: December 17, 2026
 - The captured video area was black, so visible video frames are not confirmed
   and visual playback is not claimed. No `FATAL EXCEPTION` or app ANR appeared
   in the inspected logcat window.
+- Each reader now has an on-demand `Infos` action that resolves only that
+  reader and shows the returned target's host plus whether it is a video stream
+  or web player. It does not display URL paths or query parameters; a resolved
+  target is reused if the user launches it.
+- The latest build and unit tests pass. TV validation of this new detail action
+  remains pending because ADB could not reconnect to `192.168.137.3:5555`.
 - The project owner reports authorization for direct resolution from the
   Anime-Sama reader sources returned by this flow. No Streambert sources or
   access-control bypasses were added.

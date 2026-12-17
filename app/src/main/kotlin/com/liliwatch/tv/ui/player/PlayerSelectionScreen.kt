@@ -45,10 +45,34 @@ import com.liliwatch.tv.ui.theme.LiliSurfaceElevated
 import com.liliwatch.tv.ui.theme.LiliTextPrimary
 import com.liliwatch.tv.ui.theme.LiliTextSecondary
 import java.io.IOException
+import java.net.URI
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.Locale
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.launch
+
+private enum class ReaderAction {
+    PLAY,
+    INSPECT,
+}
+
+internal data class ReaderDomainInfo(
+    val kind: String,
+    val host: String,
+)
+
+internal fun readerDomainInfo(target: AnimeSamaPlaybackTarget): ReaderDomainInfo? {
+    val host = runCatching { URI(target.url).host?.lowercase(Locale.ROOT) }
+        .getOrNull()
+        ?.takeIf(String::isNotBlank)
+        ?: return null
+    val kind = when (target) {
+        is AnimeSamaPlaybackTarget.Media -> "Flux vidéo"
+        is AnimeSamaPlaybackTarget.ReaderPage -> "Lecteur web"
+    }
+    return ReaderDomainInfo(kind, host)
+}
 
 private sealed interface ReaderLoadState {
     data object Loading : ReaderLoadState
@@ -73,8 +97,14 @@ fun PlayerSelectionScreen(
     var reloadAttempt by remember(sourceKey) { mutableIntStateOf(0) }
     var loadState by remember(sourceKey) { mutableStateOf<ReaderLoadState>(ReaderLoadState.Loading) }
     var resolvingReaderId by remember(sourceKey) { mutableStateOf<String?>(null) }
+    var resolvingReaderAction by remember(sourceKey) { mutableStateOf<ReaderAction?>(null) }
     var failedReaderId by remember(sourceKey) { mutableStateOf<String?>(null) }
+    var failedReaderAction by remember(sourceKey) { mutableStateOf<ReaderAction?>(null) }
     var resolveError by remember(sourceKey) { mutableStateOf<String?>(null) }
+    var resolvedTargets by remember(sourceKey) {
+        mutableStateOf<Map<String, AnimeSamaPlaybackTarget>>(emptyMap())
+    }
+    var expandedReaderId by remember(sourceKey) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val currentLoadReaders by rememberUpdatedState(loadReaders)
     val currentResolveReader by rememberUpdatedState(resolveReader)
@@ -83,8 +113,12 @@ fun PlayerSelectionScreen(
     LaunchedEffect(sourceKey, reloadAttempt) {
         loadState = ReaderLoadState.Loading
         resolvingReaderId = null
+        resolvingReaderAction = null
         failedReaderId = null
+        failedReaderAction = null
         resolveError = null
+        resolvedTargets = emptyMap()
+        expandedReaderId = null
         loadState = try {
             currentLoadReaders().let { readers ->
                 if (readers.isEmpty()) ReaderLoadState.Empty else ReaderLoadState.Available(readers)
@@ -97,22 +131,33 @@ fun PlayerSelectionScreen(
         }
     }
 
-    fun launchReader(reader: AnimeSamaReader) {
+    fun resolveReader(reader: AnimeSamaReader, action: ReaderAction) {
         if (resolvingReaderId != null) return
         scope.launch {
             resolvingReaderId = reader.id
+            resolvingReaderAction = action
             failedReaderId = null
+            failedReaderAction = null
             resolveError = null
             try {
-                currentOnPlay(currentResolveReader(reader))
+                val target = resolvedTargets[reader.id] ?: currentResolveReader(reader)
+                if (action == ReaderAction.INSPECT) {
+                    resolvedTargets = resolvedTargets + (reader.id to target)
+                    expandedReaderId = reader.id
+                } else {
+                    resolvedTargets = resolvedTargets - reader.id
+                    currentOnPlay(target)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 logPlaybackFailure("reader-resolve", failure)
                 failedReaderId = reader.id
+                failedReaderAction = action
                 resolveError = playbackErrorMessage(failure)
             } finally {
                 resolvingReaderId = null
+                resolvingReaderAction = null
             }
         }
     }
@@ -212,50 +257,108 @@ fun PlayerSelectionScreen(
                     color = LiliTextSecondary,
                 )
                 state.readers.forEach { reader ->
-                    Button(
-                        onClick = { launchReader(reader) },
-                        enabled = resolvingReaderId == null,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = ButtonDefaults.shape(shape = RoundedCornerShape(10.dp)),
-                        colors = ButtonDefaults.colors(
-                            containerColor = LiliSurfaceElevated,
-                            contentColor = LiliTextPrimary,
-                            focusedContainerColor = LiliPrimary,
-                            focusedContentColor = LiliBackground,
-                            disabledContainerColor = LiliSurfaceElevated,
-                            disabledContentColor = LiliTextSecondary,
-                        ),
-                        border = ButtonDefaults.border(
-                            focusedBorder = Border(
-                                border = BorderStroke(2.dp, LiliFocusBorder),
-                                shape = RoundedCornerShape(10.dp),
-                            ),
-                        ),
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = reader.label,
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
-                                reader.language?.let { language ->
+                            Button(
+                                onClick = { resolveReader(reader, ReaderAction.PLAY) },
+                                enabled = resolvingReaderId == null,
+                                modifier = Modifier.weight(1f),
+                                shape = ButtonDefaults.shape(shape = RoundedCornerShape(10.dp)),
+                                colors = ButtonDefaults.colors(
+                                    containerColor = LiliSurfaceElevated,
+                                    contentColor = LiliTextPrimary,
+                                    focusedContainerColor = LiliPrimary,
+                                    focusedContentColor = LiliBackground,
+                                    disabledContainerColor = LiliSurfaceElevated,
+                                    disabledContentColor = LiliTextSecondary,
+                                ),
+                                border = ButtonDefaults.border(
+                                    focusedBorder = Border(
+                                        border = BorderStroke(2.dp, LiliFocusBorder),
+                                        shape = RoundedCornerShape(10.dp),
+                                    ),
+                                ),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = reader.label,
+                                            style = MaterialTheme.typography.titleMedium,
+                                        )
+                                        reader.language?.let { language ->
+                                            Text(
+                                                text = language,
+                                                style = MaterialTheme.typography.bodySmall,
+                                            )
+                                        }
+                                    }
                                     Text(
-                                        text = language,
-                                        style = MaterialTheme.typography.bodySmall,
+                                        text = if (resolvingReaderId == reader.id &&
+                                            resolvingReaderAction == ReaderAction.PLAY
+                                        ) {
+                                            "Connexion…"
+                                        } else {
+                                            "OK · Lancer"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
                                     )
                                 }
                             }
-                            Text(
-                                text = if (resolvingReaderId == reader.id) {
-                                    "Connexion…"
-                                } else {
-                                    "OK · Lancer"
+                            Button(
+                                onClick = {
+                                    if (expandedReaderId == reader.id) {
+                                        expandedReaderId = null
+                                    } else if (resolvedTargets.containsKey(reader.id)) {
+                                        expandedReaderId = reader.id
+                                    } else {
+                                        resolveReader(reader, ReaderAction.INSPECT)
+                                    }
                                 },
-                                style = MaterialTheme.typography.labelLarge,
+                                enabled = resolvingReaderId == null,
+                                shape = ButtonDefaults.shape(shape = RoundedCornerShape(10.dp)),
+                                colors = ButtonDefaults.colors(
+                                    containerColor = LiliSurfaceElevated,
+                                    contentColor = LiliTextPrimary,
+                                    focusedContainerColor = LiliPrimary,
+                                    focusedContentColor = LiliBackground,
+                                    disabledContainerColor = LiliSurfaceElevated,
+                                    disabledContentColor = LiliTextSecondary,
+                                ),
+                                border = ButtonDefaults.border(
+                                    focusedBorder = Border(
+                                        border = BorderStroke(2.dp, LiliFocusBorder),
+                                        shape = RoundedCornerShape(10.dp),
+                                    ),
+                                ),
+                            ) {
+                                Text(
+                                    text = if (resolvingReaderId == reader.id &&
+                                        resolvingReaderAction == ReaderAction.INSPECT
+                                    ) {
+                                        "Recherche…"
+                                    } else if (expandedReaderId == reader.id) {
+                                        "Masquer"
+                                    } else {
+                                        "Infos"
+                                    },
+                                )
+                            }
+                        }
+                        if (expandedReaderId == reader.id) {
+                            val info = resolvedTargets[reader.id]?.let(::readerDomainInfo)
+                            Text(
+                                text = info?.let { "${it.kind} · ${it.host}" }
+                                    ?: "Domaine indisponible pour cette source.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = LiliTextSecondary,
+                                modifier = Modifier.padding(start = 16.dp, bottom = 4.dp),
                             )
                         }
                     }
@@ -269,11 +372,19 @@ fun PlayerSelectionScreen(
                     Button(
                         onClick = {
                             state.readers.firstOrNull { it.id == failedReaderId }
-                                ?.let(::launchReader)
+                                ?.let { reader ->
+                                    resolveReader(reader, failedReaderAction ?: ReaderAction.PLAY)
+                                }
                         },
                         enabled = resolvingReaderId == null,
                     ) {
-                        Text("Réessayer le lecteur")
+                        Text(
+                            if (failedReaderAction == ReaderAction.INSPECT) {
+                                "Réessayer les infos"
+                            } else {
+                                "Réessayer le lecteur"
+                            },
+                        )
                     }
                 }
             }
