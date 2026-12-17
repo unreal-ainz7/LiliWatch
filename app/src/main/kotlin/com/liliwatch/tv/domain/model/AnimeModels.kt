@@ -28,6 +28,7 @@ data class Anime(
     val status: String? = null,
     val rating: Double? = null,
     val ratingCount: Int? = null,
+    val ratingSource: String? = null,
     val popularityRank: Int? = null,
     val tmdbId: Long? = null,
     val backdropUrl: String? = null,

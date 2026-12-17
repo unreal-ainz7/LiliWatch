@@ -100,7 +100,6 @@ fun CatalogScreen(
             onSelectHome = onOpenHome,
             onSelectSearch = onOpenSearch,
             onSelectSettings = onOpenSettings,
-            onSelectCatalog = {},
             onSelectList = onOpenMyList,
             onSelectHistory = onOpenHistory,
         )

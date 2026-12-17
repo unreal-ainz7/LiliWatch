@@ -360,7 +360,6 @@ internal fun parseAnimeSamaSearchResults(
             )
         }
         .distinctBy { it.slug }
-        .take(30)
 }
 
 internal fun findFirstCatalogSeason(

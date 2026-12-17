@@ -33,10 +33,16 @@ import com.liliwatch.tv.ui.components.RailDestination
 import com.liliwatch.tv.ui.player.Media3PlayerScreen
 import com.liliwatch.tv.ui.player.AnimeSamaWebViewScreen
 import com.liliwatch.tv.data.catalog.AnimeSamaHttpClient
+import com.liliwatch.tv.data.catalog.AnimeSamaPlaybackException
+import com.liliwatch.tv.data.catalog.AnimeSamaPlaybackProvider
+import com.liliwatch.tv.data.catalog.AnimeSamaPlaybackTarget
+import com.liliwatch.tv.data.catalog.AnimeSamaDetails
+import com.liliwatch.tv.data.catalog.AnimeSamaSearchEntry
 import com.liliwatch.tv.data.catalog.AnimeSamaDomainConfig
 import com.liliwatch.tv.data.catalog.AnimeSamaDomainResolver
 import com.liliwatch.tv.data.catalog.AnimeDiscoveryRepository
 import com.liliwatch.tv.data.catalog.filterAnimeSamaSeasonsForLanguage
+import com.liliwatch.tv.data.catalog.orderAnimeSamaSeasons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.onEach
@@ -58,6 +64,8 @@ import com.liliwatch.tv.domain.model.CatalogRow
 import com.liliwatch.tv.domain.model.catalogVersionOption
 import java.util.concurrent.CancellationException
 import java.io.IOException
+import java.util.Locale
+import kotlinx.serialization.SerializationException
 import com.liliwatch.tv.ui.details.DetailsScreen
 import com.liliwatch.tv.ui.episodes.EpisodesScreen
 import com.liliwatch.tv.ui.home.HomeScreen
@@ -121,6 +129,9 @@ fun LiliWatchNavigation() {
     val animeSamaConnector = remember(animeSamaHttpClient) {
         AnimeSamaHtmlConnector(animeSamaHttpClient, animeSamaDomainConfig)
     }
+    val animeSamaPlaybackProvider = remember(animeSamaHttpClient) {
+        AnimeSamaPlaybackProvider(animeSamaHttpClient)
+    }
     val database = remember(context) { LiliWatchDatabase.create(context) }
     val libraryDao = remember(database) { database.libraryDao() }
     val searchHistoryDao = remember(database) { database.searchHistoryDao() }
@@ -138,7 +149,8 @@ fun LiliWatchNavigation() {
         )
     }
     val favoriteIds by libraryDao.favoriteIds().collectAsState(initial = emptyList())
-    val historyIds by libraryDao.historyIds().collectAsState(initial = emptyList())
+    val historyEntries by libraryDao.historyEntries().collectAsState(initial = emptyList())
+    val historyIds = historyEntries.map(HistoryEntity::animeId)
     val recentSearches by searchHistoryDao.searchHistory().collectAsState(initial = emptyList())
     val backStack = rememberNavBackStack(HomeRoute)
     var localPlaybackError by remember { mutableStateOf<String?>(null) }
@@ -171,16 +183,48 @@ fun LiliWatchNavigation() {
     var realCatalog by remember { mutableStateOf(emptyMap<String, Anime>()) }
     var verifiedAnimeIds by remember { mutableStateOf(emptySet<String>()) }
     var realEntries by remember {
-        mutableStateOf(emptyMap<String, com.liliwatch.tv.data.catalog.AnimeSamaSearchEntry>())
+        mutableStateOf(emptyMap<String, List<AnimeSamaSearchEntry>>())
     }
     var catalogSeasonsByAnime by remember {
         mutableStateOf(emptyMap<String, List<AnimeSamaSeason>>())
     }
     val homeRows = remember(realCatalog, verifiedAnimeIds) {
-        realCatalog.values.filter { it.id in verifiedAnimeIds }
-            .takeIf { it.isNotEmpty() }
-            ?.let { listOf(CatalogRow("available-catalog", "Disponibles sur Anime-Sama", it)) }
-            .orEmpty()
+        val verifiedAnime = realCatalog.values.filter { it.id in verifiedAnimeIds }
+        buildList {
+            val popular = verifiedAnime.sortedWith(
+                compareBy<Anime> { it.popularityRank ?: Int.MAX_VALUE }
+                    .thenByDescending { it.rating ?: 0.0 },
+            )
+            if (popular.isNotEmpty()) {
+                add(
+                    CatalogRow(
+                        id = "verified-popular",
+                        title = "Tendances Kitsu · disponibles sur Anime-Sama",
+                        items = popular,
+                    ),
+                )
+            }
+            val recent = verifiedAnime.sortedWith(
+                compareByDescending<Anime> { it.releaseYear ?: Int.MIN_VALUE }
+                    .thenByDescending { it.rating ?: 0.0 },
+            )
+            if (recent.isNotEmpty()) {
+                add(
+                    CatalogRow(
+                        id = "verified-current",
+                        title = "Nouveautés disponibles sur Anime-Sama",
+                        items = recent,
+                    ),
+                )
+            }
+        }
+    }
+    val recentlyViewed = remember(historyEntries, realCatalog) {
+        historyEntries.mapNotNull { entry -> realCatalog[entry.animeId] }
+            .distinctBy(Anime::id)
+    }
+    val historyViewedAt = remember(historyEntries) {
+        historyEntries.associate { it.animeId to it.viewedAt }
     }
 
     fun switchTopLevel(target: NavKey) {
@@ -204,8 +248,8 @@ fun LiliWatchNavigation() {
             entry<HomeRoute> {
                 HomeScreen(
                     rows = homeRows,
+                    recentlyViewed = recentlyViewed,
                     onOpenSearch = { switchTopLevel(SearchRoute) },
-                    onOpenCatalog = { switchTopLevel(CatalogRoute) },
                     onOpenSettings = { switchTopLevel(SettingsRoute) },
                     onOpenMyList = { switchTopLevel(MyListRoute) },
                     onOpenHistory = { switchTopLevel(HistoryRoute) },
@@ -219,7 +263,6 @@ fun LiliWatchNavigation() {
                 SearchScreen(
                     onOpenHome = { switchTopLevel(HomeRoute) },
                     onOpenSettings = { switchTopLevel(SettingsRoute) },
-                    onOpenCatalog = { switchTopLevel(CatalogRoute) },
                     onBack = { backStack.removeLastOrNull() },
                     onAnimeSelected = { animeId ->
                         backStack.add(DetailsRoute(animeId))
@@ -235,7 +278,9 @@ fun LiliWatchNavigation() {
                                     .map { it.anime.id }
                                 realEntries = realEntries + state.candidates
                                     .mapNotNull { candidate ->
-                                        candidate.catalogEntry?.let { candidate.anime.id to it }
+                                        candidate.catalogEntries
+                                            .takeIf { it.isNotEmpty() }
+                                            ?.let { candidate.anime.id to it }
                                     }
                                     .toMap()
                             }
@@ -293,14 +338,27 @@ fun LiliWatchNavigation() {
                 val detailsScope = rememberCoroutineScope()
                 var languageLoadJob by remember(route.animeId) { mutableStateOf<Job?>(null) }
                 LaunchedEffect(route.animeId) {
-                    val entry = realEntries[route.animeId]
+                    val entries = realEntries[route.animeId].orEmpty()
                     val current = realCatalog[route.animeId]
-                    if (entry != null && current != null && current.seasons.isEmpty()) {
+                    if (entries.isNotEmpty() && current != null && current.seasons.isEmpty()) {
                         detailsStatus = "Chargement des saisons et des épisodes…"
                         try {
-                            val details = withContext(Dispatchers.IO) {
-                                animeSamaConnector.getDetails(entry)
+                            var failedDetailsCount = 0
+                            val loadedDetails = mutableListOf<AnimeSamaDetails>()
+                            for (entry in entries) {
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        animeSamaConnector.getDetails(entry)
+                                    }?.let(loadedDetails::add)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: IOException) {
+                                    failedDetailsCount++
+                                } catch (_: SerializationException) {
+                                    failedDetailsCount++
+                                }
                             }
+                            val details = loadedDetails.mergeCatalogDetails()
                             if (details == null) {
                                 detailsStatus = "La fiche n’a pas pu être chargée. Réessaie plus tard."
                                 return@LaunchedEffect
@@ -360,11 +418,17 @@ fun LiliWatchNavigation() {
                                 )
                             }
                             realCatalog = realCatalog + (route.animeId to current.copy(
-                                title = details.title,
+                                title = current.title,
                                 synopsis = details.synopsis ?: current.synopsis,
-                                alternativeTitles = current.alternativeTitles.ifEmpty {
-                                    mainKitsu?.alternativeTitles.orEmpty()
-                                },
+                                alternativeTitles = (
+                                    current.alternativeTitles +
+                                        mainKitsu?.alternativeTitles.orEmpty() +
+                                        loadedDetails.map(AnimeSamaDetails::title)
+                                    )
+                                    .filterNot {
+                                        it.lowercase(Locale.ROOT) == current.title.lowercase(Locale.ROOT)
+                                    }
+                                    .distinctBy { it.lowercase(Locale.ROOT) },
                                 genres = current.genres.ifEmpty { mainKitsu?.genres.orEmpty() },
                                 seasons = episodesBySeason,
                                 posterUrl = mainKitsu?.posterUrl ?: details.posterUrl ?: current.posterUrl,
@@ -374,7 +438,11 @@ fun LiliWatchNavigation() {
                                 isFilm = details.isFilm,
                                 kitsuId = mainKitsu?.kitsuId ?: current.kitsuId,
                             ))
-                            detailsStatus = null
+                            detailsStatus = if (failedDetailsCount > 0) {
+                                "Certaines fiches Anime-Sama n’ont pas répondu; les saisons confirmées restent affichées."
+                            } else {
+                                null
+                            }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
@@ -575,13 +643,45 @@ fun LiliWatchNavigation() {
                 val episode = remember(season, route.episodeId) {
                     season?.episodes?.firstOrNull { it.id == route.episodeId }
                 }
+                val seasonUrl = season?.sourceUrl
+                val episodeNumber = episode?.number ?: -1
                 PlayerSelectionScreen(
                     animeTitle = anime?.title ?: "Anime inconnu",
                     seasonTitle = season?.title ?: "Saison",
                     episodeTitle = episode?.title ?: "Épisode",
-                    onBack = { backStack.removeLastOrNull() },
+                    sourceKey = "${route.animeId}:${route.seasonId}:${route.episodeId}",
+                    loadReaders = {
+                        animeSamaPlaybackProvider.listReaders(
+                            seasonUrl = seasonUrl
+                                ?: throw AnimeSamaPlaybackException.InvalidInput(),
+                            episodeNumber = episodeNumber,
+                        )
+                    },
+                    resolveReader = { reader ->
+                        animeSamaPlaybackProvider.resolvePlayback(
+                            seasonUrl = seasonUrl
+                                ?: throw AnimeSamaPlaybackException.InvalidInput(),
+                            episodeNumber = episodeNumber,
+                            reader = reader,
+                        )
+                    },
+                    onPlay = { target ->
+                        backStack.add(
+                            PlaybackRoute(
+                                url = target.url,
+                                useMedia3 = target is AnimeSamaPlaybackTarget.Media,
+                                animeTitle = anime?.title,
+                                seasonTitle = season?.title,
+                                episodeNumber = episode?.number,
+                                animeId = route.animeId,
+                                seasonId = route.seasonId,
+                                episodeId = route.episodeId,
+                            ),
+                        )
+                    },
                     onChooseLocalVideo = { openLocalVideoPicker() },
                     localPlaybackError = localPlaybackError,
+                    onBack = { backStack.removeLastOrNull() },
                 )
             }
             entry<PlaybackRoute> { route ->
@@ -640,7 +740,6 @@ fun LiliWatchNavigation() {
                 SettingsScreen(
                     onOpenHome = { switchTopLevel(HomeRoute) },
                     onOpenSearch = { switchTopLevel(SearchRoute) },
-                    onOpenCatalog = { switchTopLevel(CatalogRoute) },
                     onBack = { backStack.removeLastOrNull() },
                     tmdbConfiguration = tmdbConfiguration,
                     onTestTmdbApiKey = tmdbConfigurationRepository::test,
@@ -656,7 +755,6 @@ fun LiliWatchNavigation() {
                     onOpenHome = { switchTopLevel(HomeRoute) },
                     onOpenSearch = { switchTopLevel(SearchRoute) },
                     onOpenSettings = { switchTopLevel(SettingsRoute) },
-                    onOpenCatalog = { switchTopLevel(CatalogRoute) },
                     onOpenMyList = {},
                     onOpenHistory = { switchTopLevel(HistoryRoute) },
                     onAnimeSelected = { animeId -> backStack.add(DetailsRoute(animeId)) },
@@ -667,10 +765,10 @@ fun LiliWatchNavigation() {
                     title = "Historique",
                     destination = RailDestination.HISTORY,
                     items = historyIds.mapNotNull { realCatalog[it] },
+                    historyViewedAtByAnimeId = historyViewedAt,
                     onOpenHome = { switchTopLevel(HomeRoute) },
                     onOpenSearch = { switchTopLevel(SearchRoute) },
                     onOpenSettings = { switchTopLevel(SettingsRoute) },
-                    onOpenCatalog = { switchTopLevel(CatalogRoute) },
                     onOpenMyList = { switchTopLevel(MyListRoute) },
                     onOpenHistory = {},
                     onAnimeSelected = { animeId -> backStack.add(DetailsRoute(animeId)) },
@@ -780,3 +878,18 @@ private suspend fun buildEpisodeArtwork(
 
 private fun catalogSeasonId(animeId: String, seasonUrl: String): String =
     "$animeId:${seasonUrl.substringAfter("/catalogue/").trim('/').replace('/', '-')}"
+
+private fun List<AnimeSamaDetails>.mergeCatalogDetails(): AnimeSamaDetails? {
+    val primary = firstOrNull() ?: return null
+    val languageSeasonUrls = linkedMapOf<String, String>()
+    forEach { languageSeasonUrls.putAll(it.languageSeasonUrls) }
+    return primary.copy(
+        synopsis = firstNotNullOfOrNull { it.synopsis?.takeIf(String::isNotBlank) },
+        posterUrl = firstNotNullOfOrNull { it.posterUrl?.takeIf(String::isNotBlank) },
+        seasons = orderAnimeSamaSeasons(flatMap(AnimeSamaDetails::seasons)),
+        availableLanguages = flatMap(AnimeSamaDetails::availableLanguages).distinct(),
+        languageSeasonUrls = languageSeasonUrls,
+        isFilm = all(AnimeSamaDetails::isFilm),
+        hasCatalogEpisodes = any(AnimeSamaDetails::hasCatalogEpisodes),
+    )
+}

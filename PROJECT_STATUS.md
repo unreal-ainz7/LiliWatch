@@ -1,17 +1,74 @@
 # LiliWatch project status
 
-Updated: December 15, 2026
+Updated: December 17, 2026
+
+## Anime-Sama playback provider restoration — December 17
+
+- Restored `AnimeSamaPlaybackProvider` from the project backup and connected
+  the episode-selection route to it. It lists only reader references present
+  for the selected episode, resolves only the reader the user chooses, and
+  validates the returned media/page URL before use.
+- Direct `.mp4`/`.m3u8` sources open in Media3; a real reader page with no
+  extracted direct source opens in the existing WebView. No substitute URL is
+  returned.
+- The TV selection screen now shows loading, available sources, empty/error
+  states, retry controls, language when known, and the separate local SAF
+  option. Network cancellation remains tied to the screen lifecycle.
+- Regression tests cover real reader references, blank episode slots, invalid
+  URLs/episode numbers, empty sources, parse and HTTP failures, direct media,
+  reader-page fallback and cancellation.
+- `.\gradlew.bat :app:compileDebugKotlin :app:testDebugUnitTest :app:assembleDebug`:
+  **BUILD SUCCESSFUL**. `git diff --check`: **PASS**.
+- On the TV at `192.168.137.3:5555`, BLEACH episode 1 displayed three
+  Anime-Sama readers (VOSTFR). Selecting the first opened Media3; its controls
+  showed 1080p and a timeline advancing to 00:56 of 23:04. D-pad selection and
+  Back to the reader list worked.
+- The captured video area was black, so visible video frames are not confirmed
+  and visual playback is not claimed. No `FATAL EXCEPTION` or app ANR appeared
+  in the inspected logcat window.
+- The project owner reports authorization for direct resolution from the
+  Anime-Sama reader sources returned by this flow. No Streambert sources or
+  access-control bypasses were added.
+
+## Search reliability follow-up — December 17
+
+- Final search states now wait for the optional TMDB lookup, retaining results
+  that arrive after Kitsu or Anime-Sama. TMDB-only results remain explicitly
+  unverified against the catalog.
+- Catalog-to-Kitsu association requires a clear title-score lead; equally
+  plausible works remain `NOT_VERIFIED` instead of being assigned by release
+  year.
+- Kitsu HTTP responses preserve their HTTP status and are classified separately
+  from connection, timeout and parsing failures.
+- Regression tests cover delayed TMDB results, ambiguous catalog titles and
+  Kitsu HTTP status classification.
+- Search results now group explicit season/film title variants under the most
+  popular matching Kitsu title, while keeping ambiguous same-name works apart.
+  Search shows Anime-Sama-confirmed entries first; other matches remain
+  available behind an explicit disclosure instead of crowding the results.
+- On the connected TV, `JJK` now produces one confirmed `Jujutsu Kaisen` card.
+  Its details expose four catalog sections and 24 episodes in season 1.
+- Selecting an episode still cannot start online playback: the selection route
+  has no video-source detection or URL to pass to a player. Media3 playback
+  remains available for user-selected local files only.
+- The latest unit tests, Kotlin compilation, debug APK assembly and TV smoke
+  test passed. The TV capture shows the confirmed result and the explicit
+  no-video-source state; no crash or ANR appeared in the inspected logs.
+- An earlier smoke test returned eight metadata candidates for `JJK` without
+  confirming Anime-Sama availability. That result was superseded by the latest
+  live-TV check recorded above. ADB text injection is not a substitute for
+  testing actual typing on the AZERTY keyboard.
 
 ## Current implementation notes
 
 - Unknown anime release years and synopses are nullable; the UI omits unknown
   years and no longer shows a partial episode count as a series total.
-- The sample Big Buck Bunny fallback has been removed. The player-selection
-  route and Home report that no authorized online provider is configured and
-  offer a user-initiated SAF picker for local video files. Local playback has
-  not yet been smoke-tested on a TV.
-- The undocumented Anime-Sama stream resolver has been removed. Media3/WebView
-  UI presence is not proof of an integrated or permitted online playback source.
+- The sample Big Buck Bunny fallback has been removed. Home and the reader
+  selection screen offer a user-initiated SAF picker for local video files;
+  local playback has not yet been smoke-tested on a TV.
+- The Anime-Sama reader resolver was restored within the owner-reported
+  authorization scope documented in `docs/PLAYBACK_PROVIDER_POLICY.md`.
+  Media3/WebView presence still does not prove a real source starts successfully.
 - Details no longer synthesize a `Saison 1` URL when the catalog page declares
   no season. If no real season declaration/link is available, the title is not
   marked episode-available. This means Beast Tamer may remain unavailable until
@@ -51,10 +108,10 @@ Updated: December 15, 2026
 ## Lecteur Media3 — UI Stitch implémentée, parcours réel à revalider
 
 - Remplacement de la rangée de boutons générique par un lecteur cinéma plein écran : scrims haut/bas, en-tête anime/saison/épisode, timeline avec temps courant/durée et commandes de transport au centre.
-- Panneau de réglages latéral animé et adapté à la largeur : vitesses Media3, qualité issue des pistes vidéo réelles, sélection audio uniquement si plusieurs pistes compatibles sont disponibles, et Vivid.
+- Panneau de réglages latéral animé : vitesses Media3, qualité et pistes audio réellement disponibles, sous-titres intégrés au fichier, sauts de navigation configurables (5/10/30 s) et mode Vivid.
 - Les boutons épisode précédent/suivant apparaissent quand l’épisode voisin existe dans la saison chargée; ils ouvrent son parcours normal de sélection de lecteur.
 - États de buffering, pause, fin de lecture et erreur/retry traités dans le même style.
-- Aucune commande ou option de sous-titres ajoutée (incrustés dans le flux). Aucun bouton « skip intro » sans marqueurs de temps vérifiés.
+- La sélection de sous-titres ne concerne que les pistes exposées par Media3; aucun bouton « skip intro » n’est affiché sans marqueurs de temps vérifiés.
 - La route transmet les métadonnées de l’épisode, sans remplacer le backend ni l’URL résolue.
 
 ## Vérification de l’UI lecteur
@@ -71,7 +128,10 @@ Updated: December 15, 2026
 - La saisie est temporisée de 350 ms, accepte deux caractères et annule la recherche précédente; les appels Kitsu sont annulables et les requêtes identiques sont dédupliquées.
 - La comparaison de titres normalise accents, casse et ponctuation tout en conservant les écritures non latines; les URLs et slugs confirmés proviennent exclusivement des résultats Anime-Sama.
 - Le cache Room conserve les recherches Kitsu avec expiration courte des absences, ainsi que les correspondances Anime-Sama vérifiées avec titre, identifiant Kitsu, slug, URL, état et date de vérification.
-- La vérification Anime-Sama est limitée aux trois meilleurs résultats concordants; son délai minimal de trois secondes par requête est conservé.
+- Aucun plafond applicatif de résultats Kitsu ou Anime-Sama n’est appliqué; toutes les entrées renvoyées par la recherche catalogue sont vérifiées une par une et les résultats progressifs restent visibles. Le délai minimal Anime-Sama de trois secondes et la sérialisation des requêtes sont conservés.
+- L’association entre Anime-Sama et Kitsu exige un titre normalisé exact, un seul candidat Kitsu et une compatibilité de type connue. Les titres ambigus restent séparés; les entrées exactes vérifiées pour une même œuvre sont regroupées sous une seule affiche et leurs saisons/films sont réunis sur la fiche.
+- La recherche affiche une note en étoiles sur 10. Quand les deux sources sont disponibles, l’agrégat pondère la note Kitsu par `userCount` (popularité, pas nombre de votes) et la note TMDB par `vote_count`; ces deux mesures ne sont pas présentées comme des votes homogènes.
+- L’écran de choix du lecteur indique explicitement qu’aucun lecteur en ligne n’est intégré; la confirmation catalogue ne prétend pas résoudre un flux vidéo.
 - Kitsu ne peut plus fournir l’affiche d’un titre sur la base d’un seul mot commun. Les images d’affiche et d’épisode privilégient la résolution originale.
 - Les affiches/miniatures absentes ou en erreur affichent une icône « introuvable » au lieu d’une illustration fictive ou d’un emplacement vide.
 - La recherche d’épisodes Kitsu est conservée à la demande de la saison sélectionnée; les miniatures sont jointes par numéro d’épisode.

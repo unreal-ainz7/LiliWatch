@@ -66,6 +66,9 @@ interface LibraryDao {
     @Query("SELECT animeId FROM history ORDER BY viewedAt DESC")
     fun historyIds(): Flow<List<String>>
 
+    @Query("SELECT * FROM history ORDER BY viewedAt DESC")
+    fun historyEntries(): Flow<List<HistoryEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun markViewed(item: HistoryEntity)
 }

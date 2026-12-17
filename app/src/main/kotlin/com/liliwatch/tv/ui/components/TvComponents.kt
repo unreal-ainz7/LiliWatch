@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import java.util.Locale
+import kotlin.math.roundToInt
 import androidx.tv.material3.Border
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
@@ -84,7 +86,7 @@ enum class RailDestination {
 }
 
 /**
- * Compact Stremio/Crunchyroll-style left navigation rail that smoothly expands when focused.
+ * Icon-first navigation rail that reveals the focused destination without crowding the screen.
  */
 @Composable
 fun TvNavigationRail(
@@ -92,7 +94,6 @@ fun TvNavigationRail(
     onSelectHome: () -> Unit,
     onSelectSearch: () -> Unit,
     onSelectSettings: () -> Unit,
-    onSelectCatalog: () -> Unit = {},
     onSelectList: () -> Unit = {},
     onSelectHistory: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -100,8 +101,8 @@ fun TvNavigationRail(
     var focusedDestination by remember { mutableStateOf<RailDestination?>(null) }
     val railExpanded = focusedDestination != null
     val railWidth by animateDpAsState(
-        targetValue = if (railExpanded) 240.dp else 80.dp,
-        animationSpec = tween(durationMillis = 120),
+        targetValue = if (railExpanded) 164.dp else 68.dp,
+        animationSpec = tween(durationMillis = 180),
         label = "navigation-rail-width",
     )
 
@@ -111,131 +112,105 @@ fun TvNavigationRail(
             .width(railWidth)
             .background(LiliSurface)
             .border(width = 1.dp, color = LiliSubtleBorder.copy(alpha = 0.6f))
-            .padding(horizontal = 10.dp, vertical = 16.dp),
+            .padding(horizontal = 8.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.padding(
-                horizontal = if (railExpanded) 8.dp else 4.dp,
-                vertical = 8.dp,
-            ),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(if (railExpanded) 48.dp else 40.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(LiliPrimary),
-                contentAlignment = Alignment.Center,
+        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(
+                    horizontal = if (railExpanded) 7.dp else 4.dp,
+                    vertical = 6.dp,
+                ),
             ) {
-                Icon(
-                    imageVector = Icons.Filled.PlayArrow,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(if (railExpanded) 26.dp else 22.dp),
+                Box(
+                    modifier = Modifier
+                        .size(if (railExpanded) 38.dp else 34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(LiliPrimary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = "LiliWatch",
+                        tint = Color.White,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+                if (railExpanded) {
+                    Text(
+                        text = "LiliWatch",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = LiliTextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Clip,
+                    )
+                }
+            }
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                RailNavItem(
+                    destination = RailDestination.HOME,
+                    label = "Accueil",
+                    expanded = railExpanded,
+                    isSelected = selected == RailDestination.HOME,
+                    onClick = onSelectHome,
+                    onFocusChanged = { focused ->
+                        if (focused) focusedDestination = RailDestination.HOME
+                        else if (focusedDestination == RailDestination.HOME) focusedDestination = null
+                    },
+                )
+                RailNavItem(
+                    destination = RailDestination.SEARCH,
+                    label = "Rechercher",
+                    expanded = railExpanded,
+                    isSelected = selected == RailDestination.SEARCH,
+                    onClick = onSelectSearch,
+                    onFocusChanged = { focused ->
+                        if (focused) focusedDestination = RailDestination.SEARCH
+                        else if (focusedDestination == RailDestination.SEARCH) focusedDestination = null
+                    },
+                )
+                RailNavItem(
+                    destination = RailDestination.LIST,
+                    label = "Ma liste",
+                    expanded = railExpanded,
+                    isSelected = selected == RailDestination.LIST,
+                    onClick = onSelectList,
+                    onFocusChanged = { focused ->
+                        if (focused) focusedDestination = RailDestination.LIST
+                        else if (focusedDestination == RailDestination.LIST) focusedDestination = null
+                    },
+                )
+                RailNavItem(
+                    destination = RailDestination.HISTORY,
+                    label = "Historique",
+                    expanded = railExpanded,
+                    isSelected = selected == RailDestination.HISTORY,
+                    onClick = onSelectHistory,
+                    onFocusChanged = { focused ->
+                        if (focused) focusedDestination = RailDestination.HISTORY
+                        else if (focusedDestination == RailDestination.HISTORY) focusedDestination = null
+                    },
+                )
+                RailNavItem(
+                    destination = RailDestination.SETTINGS,
+                    label = "Réglages",
+                    expanded = railExpanded,
+                    isSelected = selected == RailDestination.SETTINGS,
+                    onClick = onSelectSettings,
+                    onFocusChanged = { focused ->
+                        if (focused) focusedDestination = RailDestination.SETTINGS
+                        else if (focusedDestination == RailDestination.SETTINGS) focusedDestination = null
+                    },
                 )
             }
-            if (railExpanded) {
-                Text(
-                    text = "LiliWatch",
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 21.sp,
-                    ),
-                    color = LiliTextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Clip,
-                )
-            }
-        }
-
-        Column(
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            RailNavItem(
-                destination = RailDestination.HOME,
-                label = "Accueil",
-                expanded = railExpanded,
-                isSelected = selected == RailDestination.HOME,
-                onClick = onSelectHome,
-                onFocusChanged = { focused ->
-                    if (focused) focusedDestination = RailDestination.HOME
-                    else if (focusedDestination == RailDestination.HOME) focusedDestination = null
-                },
-            )
-            RailNavItem(
-                destination = RailDestination.SEARCH,
-                label = "Rechercher",
-                expanded = railExpanded,
-                isSelected = selected == RailDestination.SEARCH,
-                onClick = onSelectSearch,
-                onFocusChanged = { focused ->
-                    if (focused) focusedDestination = RailDestination.SEARCH
-                    else if (focusedDestination == RailDestination.SEARCH) focusedDestination = null
-                },
-            )
-            RailNavItem(
-                destination = RailDestination.CATALOG,
-                label = "Catalogue",
-                expanded = railExpanded,
-                isSelected = selected == RailDestination.CATALOG,
-                onClick = onSelectCatalog,
-                onFocusChanged = { focused ->
-                    if (focused) focusedDestination = RailDestination.CATALOG
-                    else if (focusedDestination == RailDestination.CATALOG) focusedDestination = null
-                },
-            )
-            RailNavItem(
-                destination = RailDestination.LIST,
-                label = "Ma liste",
-                expanded = railExpanded,
-                isSelected = selected == RailDestination.LIST,
-                onClick = onSelectList,
-                onFocusChanged = { focused ->
-                    if (focused) focusedDestination = RailDestination.LIST
-                    else if (focusedDestination == RailDestination.LIST) focusedDestination = null
-                },
-            )
-            RailNavItem(
-                destination = RailDestination.HISTORY,
-                label = "Historique",
-                expanded = railExpanded,
-                isSelected = selected == RailDestination.HISTORY,
-                onClick = onSelectHistory,
-                onFocusChanged = { focused ->
-                    if (focused) focusedDestination = RailDestination.HISTORY
-                    else if (focusedDestination == RailDestination.HISTORY) focusedDestination = null
-                },
-            )
-            RailNavItem(
-                destination = RailDestination.SETTINGS,
-                label = "Réglages",
-                expanded = railExpanded,
-                isSelected = selected == RailDestination.SETTINGS,
-                onClick = onSelectSettings,
-                onFocusChanged = { focused ->
-                    if (focused) focusedDestination = RailDestination.SETTINGS
-                    else if (focusedDestination == RailDestination.SETTINGS) focusedDestination = null
-                },
-            )
-        }
-        }
-
-        AnimatedVisibility(
-            visible = railExpanded,
-            enter = fadeIn(tween(100)),
-            exit = fadeOut(tween(80)),
-        ) {
-            Text(
-                text = "v0.1 · Prototype",
-                style = MaterialTheme.typography.bodyMedium,
-                color = LiliTextMuted,
-                maxLines = 1,
-                modifier = Modifier.padding(horizontal = 10.dp),
-            )
         }
     }
 }
@@ -260,7 +235,7 @@ private fun RailNavItem(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .height(44.dp)
             .onFocusChanged {
                 focused = it.isFocused
                 onFocusChanged(it.isFocused)
@@ -270,7 +245,7 @@ private fun RailNavItem(
             containerColor = bgColor,
             focusedContainerColor = LiliPrimaryContainer,
         ),
-        scale = CardDefaults.scale(focusedScale = 1.04f),
+        scale = CardDefaults.scale(focusedScale = 1.03f),
         border = CardDefaults.border(
             focusedBorder = Border(
                 border = BorderStroke(2.dp, LiliPrimary),
@@ -281,9 +256,13 @@ private fun RailNavItem(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = if (expanded) 14.dp else 0.dp),
+                .padding(horizontal = if (expanded && (focused || isSelected)) 12.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (expanded) Arrangement.spacedBy(14.dp) else Arrangement.Center,
+            horizontalArrangement = if (expanded && (focused || isSelected)) {
+                Arrangement.spacedBy(10.dp)
+            } else {
+                Arrangement.Center
+            },
         ) {
             RailDestinationIcon(
                 destination = destination,
@@ -291,7 +270,7 @@ private fun RailNavItem(
                 tint = if (focused || isSelected) LiliTextPrimary else LiliTextSecondary,
             )
             AnimatedVisibility(
-                visible = expanded,
+                visible = expanded && (focused || isSelected),
                 enter = fadeIn(tween(100)),
                 exit = fadeOut(tween(80)),
             ) {
@@ -318,7 +297,7 @@ private fun RailDestinationIcon(
             imageVector = Icons.Filled.Home,
             contentDescription = label,
             tint = tint,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(20.dp),
         )
         RailDestination.SEARCH -> Icon(
             imageVector = Icons.Filled.Search,
@@ -469,6 +448,55 @@ fun GenrePill(
             color = accentColor,
             maxLines = 1,
         )
+    }
+}
+
+@Composable
+fun AnimeRatingStars(
+    rating: Double?,
+    source: String? = null,
+    modifier: Modifier = Modifier,
+) {
+    val value = rating?.takeIf(Double::isFinite)?.coerceIn(0.0, 10.0) ?: return
+    val filledStars = (value / 2.0).roundToInt().coerceIn(0, 5)
+    val formattedRating = String.format(Locale.getDefault(), "%.1f/10", value)
+    Row(
+        modifier = modifier.semantics {
+            contentDescription = buildString {
+                append("Note ")
+                append(formattedRating)
+                source?.takeIf(String::isNotBlank)?.let { append(" · $it") }
+            }
+        },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Text(
+            text = "★".repeat(filledStars),
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+            color = Color(0xFFFFC857),
+            maxLines = 1,
+        )
+        Text(
+            text = "☆".repeat(5 - filledStars),
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+            color = LiliTextMuted,
+            maxLines = 1,
+        )
+        Text(
+            text = formattedRating,
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+            color = LiliTextPrimary,
+            maxLines = 1,
+        )
+        source?.takeIf(String::isNotBlank)?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = LiliTextMuted,
+                maxLines = 1,
+            )
+        }
     }
 }
 

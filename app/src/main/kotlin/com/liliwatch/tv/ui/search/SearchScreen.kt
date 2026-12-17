@@ -1,9 +1,14 @@
 package com.liliwatch.tv.ui.search
 
 import android.database.sqlite.SQLiteException
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,9 +19,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
@@ -40,6 +46,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import androidx.tv.material3.Button
@@ -56,6 +63,7 @@ import com.liliwatch.tv.data.search.AnimeSearchCandidate
 import com.liliwatch.tv.data.search.AnimeSearchPhase
 import com.liliwatch.tv.data.search.AnimeSearchState
 import com.liliwatch.tv.ui.components.AnimeArtwork
+import com.liliwatch.tv.ui.components.AnimeRatingStars
 import com.liliwatch.tv.ui.components.LiliLoadingIndicator
 import com.liliwatch.tv.ui.components.RailDestination
 import com.liliwatch.tv.ui.components.TvNavigationRail
@@ -80,7 +88,6 @@ import kotlinx.serialization.SerializationException
 fun SearchScreen(
     onOpenHome: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenCatalog: () -> Unit = {},
     onBack: () -> Unit,
     onAnimeSelected: (String) -> Unit,
     onSearch: (String) -> kotlinx.coroutines.flow.Flow<AnimeSearchState>,
@@ -91,6 +98,7 @@ fun SearchScreen(
     onQueryCommitted: (String) -> Unit = {},
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var showOtherCandidates by rememberSaveable(query) { mutableStateOf(false) }
     var isFieldFocused by remember { mutableStateOf(false) }
     var searchState by remember { mutableStateOf(AnimeSearchState(AnimeSearchPhase.IDLE)) }
     var resultsQuery by rememberSaveable { mutableStateOf("") }
@@ -98,14 +106,21 @@ fun SearchScreen(
     var focusedResultId by rememberSaveable(query) { mutableStateOf<String?>(null) }
     var resultIndex by rememberSaveable(query) { mutableIntStateOf(0) }
     var resultOffset by rememberSaveable(query) { mutableIntStateOf(0) }
-    val resultListState = rememberLazyListState(
+    val resultListState = rememberLazyGridState(
         initialFirstVisibleItemIndex = resultIndex,
         initialFirstVisibleItemScrollOffset = resultOffset,
     )
     val searchFieldFocusRequester = remember { FocusRequester() }
     val resultFocusRequester = remember { FocusRequester() }
     var lastQueryAtListTop by rememberSaveable { mutableStateOf(query) }
-    val candidates = searchState.candidates
+    val candidates = searchState.candidates.distinctBy(AnimeSearchCandidate::presentationKey)
+    val availableCandidates = candidates.filter {
+        it.availability == AnimeCatalogAvailability.AVAILABLE
+    }
+    val otherCandidates = candidates.filter {
+        it.availability != AnimeCatalogAvailability.AVAILABLE
+    }
+    val displayedCandidates = if (showOtherCandidates) candidates else availableCandidates
     val providerFailure = searchState.failure
     val isSearching = searchState.phase == AnimeSearchPhase.SEARCHING_KITSU ||
         searchState.phase == AnimeSearchPhase.VERIFYING_ANIME_SAMA
@@ -199,7 +214,6 @@ fun SearchScreen(
             onSelectHome = onOpenHome,
             onSelectSearch = {},
             onSelectSettings = onOpenSettings,
-            onSelectCatalog = onOpenCatalog,
         )
 
         Column(
@@ -305,7 +319,15 @@ fun SearchScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "${candidates.size} candidat${if (candidates.size == 1) "" else "s"}",
+                    text = when {
+                        availableCandidates.isNotEmpty() ->
+                            "${availableCandidates.size} disponible${if (availableCandidates.size == 1) "" else "s"} sur Anime-Sama"
+                        candidates.isNotEmpty() && isSearching ->
+                            "${otherCandidates.size} correspondance${if (otherCandidates.size == 1) "" else "s"} en vérification"
+                        candidates.isNotEmpty() ->
+                            "Aucune disponibilité confirmée · ${otherCandidates.size} correspondance${if (otherCandidates.size == 1) "" else "s"}"
+                        else -> "0 résultat"
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     color = LiliTextSecondary,
                 )
@@ -485,31 +507,84 @@ fun SearchScreen(
                             RetryButton(onClick = { retryAttempt++ })
                         }
                     }
-                    LazyColumn(
-                        state = resultListState,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentPadding = PaddingValues(vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        items(
-                            items = candidates,
-                            key = { candidate -> candidate.anime.id },
-                        ) { candidate ->
-                            SearchResultCard(
-                                candidate = candidate,
-                                focusRequester = resultFocusRequester.takeIf {
-                                    candidate.anime.id == candidates.firstOrNull()?.anime?.id
-                                },
-                                isFocused = focusedResultId == candidate.anime.id,
-                                onFocused = { focusedResultId = candidate.anime.id },
-                                onClick = {
-                                    val submitted = query.trim()
-                                    if (submitted.isNotEmpty()) onQueryCommitted(submitted)
-                                    onAnimeSelected(candidate.anime.id)
+                    if (otherCandidates.isNotEmpty()) {
+                        Button(
+                            onClick = { showOtherCandidates = !showOtherCandidates },
+                            modifier = if (displayedCandidates.isEmpty()) {
+                                Modifier.focusRequester(resultFocusRequester)
+                            } else {
+                                Modifier
+                            },
+                            shape = ButtonDefaults.shape(shape = RoundedCornerShape(10.dp)),
+                            colors = ButtonDefaults.colors(
+                                containerColor = LiliSurfaceElevated,
+                                contentColor = LiliTextSecondary,
+                                focusedContainerColor = LiliPrimaryContainer,
+                                focusedContentColor = LiliTextPrimary,
+                            ),
+                        ) {
+                            Text(
+                                text = if (showOtherCandidates) {
+                                    "Masquer les autres correspondances"
+                                } else {
+                                    "Afficher les autres correspondances (${otherCandidates.size})"
                                 },
                             )
+                        }
+                    }
+                    if (displayedCandidates.isEmpty()) {
+                        Text(
+                            text = if (isSearching) {
+                                "Aucun titre confirmé pour le moment. Les autres correspondances restent consultables."
+                            } else {
+                                "Aucun titre disponible n’a été confirmé. Les correspondances Kitsu/TMDB restent consultables."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = LiliTextSecondary,
+                        )
+                    } else {
+                        LazyVerticalGrid(
+                            state = resultListState,
+                            columns = GridCells.Adaptive(minSize = 176.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            itemsIndexed(
+                                items = displayedCandidates,
+                                key = { _, candidate -> candidate.presentationKey() },
+                            ) { index, candidate ->
+                                AnimatedVisibility(
+                                    visible = true,
+                                    enter = fadeIn(
+                                        animationSpec = tween(
+                                            durationMillis = 180,
+                                            delayMillis = index.coerceAtMost(5) * 28,
+                                        ),
+                                    ) + scaleIn(
+                                        initialScale = 0.96f,
+                                        animationSpec = tween(durationMillis = 180),
+                                    ),
+                                ) {
+                                    SearchResultCard(
+                                        candidate = candidate,
+                                        focusRequester = resultFocusRequester.takeIf {
+                                            candidate.presentationKey() ==
+                                                displayedCandidates.firstOrNull()?.presentationKey()
+                                        },
+                                        isFocused = focusedResultId == candidate.presentationKey(),
+                                        onFocused = { focusedResultId = candidate.presentationKey() },
+                                        onClick = {
+                                            val submitted = query.trim()
+                                            if (submitted.isNotEmpty()) onQueryCommitted(submitted)
+                                            onAnimeSelected(candidate.anime.id)
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -527,7 +602,6 @@ private fun SearchResultCard(
     onClick: () -> Unit,
 ) {
     val anime = candidate.anime
-    val canOpen = true
     val statusColor = when (candidate.availability) {
         AnimeCatalogAvailability.AVAILABLE -> Color(0xFF8BD6B1)
         AnimeCatalogAvailability.VERIFYING -> LiliPrimary
@@ -539,10 +613,9 @@ private fun SearchResultCard(
     }
 
     Card(
-        onClick = { if (canOpen) onClick() },
+        onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .height(118.dp)
             .then(focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
             .onFocusChanged { if (it.isFocused) onFocused() },
         shape = CardDefaults.shape(shape = RoundedCornerShape(12.dp)),
@@ -565,72 +638,59 @@ private fun SearchResultCard(
             ),
         ),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Box(
                 modifier = Modifier
-                    .size(width = 72.dp, height = 102.dp)
-                    .clip(RoundedCornerShape(8.dp)),
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(10.dp)),
             ) {
                 AnimeArtwork(anime = anime, modifier = Modifier.fillMaxSize())
-            }
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Text(
-                    text = anime.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = LiliTextPrimary,
-                    maxLines = 1,
-                )
-                Text(
-                    text = buildList {
-                        anime.releaseYear?.let { add(it.toString()) }
-                        addAll(anime.genres.take(2))
-                    }.joinToString(" · ").ifBlank { "Anime découvert" },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LiliTextMuted,
-                    maxLines = 1,
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(statusColor.copy(alpha = 0.88f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(statusColor.copy(alpha = 0.16f))
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                    ) {
-                        Text(
-                            text = candidate.availability.displayLabel(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = statusColor,
-                            maxLines = 1,
-                        )
-                    }
                     Text(
-                        text = if (canOpen) "Appuyer pour ouvrir" else "Candidat de recherche",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (isFocused) LiliTextPrimary else LiliTextMuted,
+                        text = candidate.availability.displayLabel(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF081219),
                         maxLines = 1,
                     )
                 }
-                if (!anime.synopsis.isNullOrBlank()) {
-                    Text(
-                        text = anime.synopsis.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = LiliTextSecondary,
-                        maxLines = 1,
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = anime.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = LiliTextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    AnimeRatingStars(
+                        rating = anime.rating,
+                        source = anime.ratingSource,
                     )
+                    anime.releaseYear?.let { year ->
+                        Text(
+                            text = year.toString(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isFocused) LiliTextPrimary else LiliTextMuted,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -660,3 +720,8 @@ private fun AnimeCatalogAvailability.displayLabel(): String = when (this) {
     AnimeCatalogAvailability.NOT_VERIFIED -> "Disponibilité non vérifiée"
     AnimeCatalogAvailability.CHECK_FAILED -> "Vérification échouée"
 }
+
+internal fun AnimeSearchCandidate.presentationKey(): String =
+    catalogEntry?.slug?.let { "anime-sama:$it" }
+        ?: catalogEntries.firstOrNull()?.slug?.let { "anime-sama:$it" }
+        ?: anime.id

@@ -5,6 +5,7 @@ import com.liliwatch.tv.data.catalog.AnimeSamaDetails
 import com.liliwatch.tv.data.catalog.AnimeSamaSearchEntry
 import com.liliwatch.tv.data.catalog.AnimeSamaSlugMatch
 import com.liliwatch.tv.data.metadata.KitsuEpisodeMetadata
+import com.liliwatch.tv.data.metadata.KitsuHttpException
 import com.liliwatch.tv.data.metadata.KitsuMetadata
 import com.liliwatch.tv.data.metadata.MetadataProvider
 import com.liliwatch.tv.data.metadata.TmdbAnimeMetadata
@@ -124,6 +125,109 @@ class AnimeSearchRepositoryTest {
     }
 
     @Test
+    fun combinesKitsuAndTmdbRatingsUsingTheirAvailableAudienceCounts() = runTest {
+        val metadata = anime("fm-a", "Fullmetal Alchemist", "TV", emptyList()).copy(
+            releaseYear = 2003,
+            averageRating = 8.0,
+            userCount = 10,
+        )
+        val kitsu = FakeMetadataProvider(
+            mapOf("fullmetal alchemist" to listOf(metadata)),
+        )
+        val catalog = FakeCatalogSource()
+        val tmdb = FakeTmdbSearchSource(
+            searchResults = listOf(
+                TmdbAnimeMetadata(
+                    tmdbId = 333,
+                    title = "Fullmetal Alchemist",
+                    originalTitle = "Fullmetal Alchemist",
+                    synopsis = null,
+                    posterUrl = null,
+                    backdropUrl = null,
+                    releaseYear = 2003,
+                    rating = 6.0,
+                    ratingCount = 30,
+                    isConfirmedAnime = true,
+                ),
+            ),
+        )
+
+        val result = repository(kitsu, catalog, tmdbSearchSource = tmdb)
+            .search("Fullmetal Alchemist")
+            .toList()
+            .last()
+        val anime = result.candidates.single().anime
+
+        assertEquals(6.5, anime.rating!!, 0.0)
+        assertEquals(40, anime.ratingCount)
+        assertEquals("Kitsu · TMDB", anime.ratingSource)
+    }
+
+    @Test
+    fun keepsLateTmdbResultsWhenKitsuHasNoMatch() = runTest {
+        val kitsu = FakeMetadataProvider(emptyMap())
+        val catalog = FakeCatalogSource()
+        val tmdb = FakeTmdbSearchSource(
+            searchResults = listOf(
+                TmdbAnimeMetadata(
+                    tmdbId = 987,
+                    title = "Ninja Kamui",
+                    originalTitle = "Ninja Kamui",
+                    synopsis = null,
+                    posterUrl = null,
+                    backdropUrl = null,
+                    releaseYear = 2024,
+                    rating = null,
+                    ratingCount = null,
+                    isConfirmedAnime = true,
+                ),
+            ),
+            requestDelayMs = 1_000,
+        )
+
+        val result = repository(kitsu, catalog, tmdbSearchSource = tmdb)
+            .search("Ninja Kamui")
+            .toList()
+            .last()
+
+        assertEquals(AnimeSearchPhase.COMPLETE, result.phase)
+        assertEquals("tmdb:987", result.candidates.single().anime.id)
+        assertEquals(AnimeCatalogAvailability.NOT_VERIFIED, result.candidates.single().availability)
+    }
+
+    @Test
+    fun keepsLateTmdbResultsWhenKitsuFails() = runTest {
+        val kitsu = FakeMetadataProvider(emptyMap(), failure = IOException("offline"))
+        val catalog = FakeCatalogSource()
+        val tmdb = FakeTmdbSearchSource(
+            searchResults = listOf(
+                TmdbAnimeMetadata(
+                    tmdbId = 987,
+                    title = "Ninja Kamui",
+                    originalTitle = "Ninja Kamui",
+                    synopsis = null,
+                    posterUrl = null,
+                    backdropUrl = null,
+                    releaseYear = 2024,
+                    rating = null,
+                    ratingCount = null,
+                    isConfirmedAnime = true,
+                ),
+            ),
+            requestDelayMs = 1_000,
+        )
+
+        val result = repository(kitsu, catalog, tmdbSearchSource = tmdb)
+            .search("Ninja Kamui")
+            .toList()
+            .last()
+
+        assertEquals(AnimeSearchPhase.COMPLETE, result.phase)
+        assertEquals("tmdb:987", result.candidates.single().anime.id)
+        assertEquals(AnimeCatalogAvailability.NOT_VERIFIED, result.candidates.single().availability)
+    }
+
+    @Test
     fun emitsFastTmdbResultsWhileKitsuIsStillSearching() = runTest {
         val kitsu = FakeMetadataProvider(emptyMap(), requestDelayMs = 1_000)
         val catalog = FakeCatalogSource()
@@ -163,6 +267,18 @@ class AnimeSearchRepositoryTest {
 
         assertEquals(AnimeSearchPhase.ERROR, result.phase)
         assertTrue(result.message.orEmpty().contains("Kitsu"))
+    }
+
+    @Test
+    fun classifiesKitsuHttpErrorsSeparatelyFromNetworkFailures() = runTest {
+        val kitsu = FakeMetadataProvider(emptyMap(), failure = KitsuHttpException(429))
+        val catalog = FakeCatalogSource()
+
+        val result = repository(kitsu, catalog).search("Blue Lock").toList().last()
+
+        assertEquals(AnimeSearchPhase.ERROR, result.phase)
+        assertEquals(AnimeSearchFailureKind.HTTP, result.failure?.kind)
+        assertEquals(429, result.failure?.httpStatus)
     }
 
     @Test
@@ -336,6 +452,170 @@ class AnimeSearchRepositoryTest {
     }
 
     @Test
+    fun doesNotAssignAnAmbiguousCatalogTitleToOneKitsuWork() = runTest {
+        val original = anime("fullmetal-alchemist", "Fullmetal Alchemist", "TV", emptyList())
+            .copy(releaseYear = 2003)
+        val brotherhood = anime("fullmetal-alchemist-brotherhood", "Fullmetal Alchemist", "TV", emptyList())
+            .copy(releaseYear = 2009)
+        val entry = AnimeSamaSearchEntry(
+            slug = "fullmetal-alchemist",
+            title = "Fullmetal Alchemist",
+            detailUrl = "https://anime-sama.tv/catalogue/fullmetal-alchemist/",
+            posterUrl = null,
+        )
+        val kitsu = FakeMetadataProvider(
+            mapOf("fullmetal alchemist" to listOf(original, brotherhood)),
+        )
+        val catalog = FakeCatalogSource(entries = listOf(entry))
+
+        val result = repository(kitsu, catalog).search("Fullmetal Alchemist").toList().last()
+
+        assertEquals(AnimeSearchPhase.COMPLETE, result.phase)
+        assertEquals(2, result.candidates.count { it.anime.kitsuId != null })
+        assertTrue(result.candidates.filter { it.anime.kitsuId != null }.all {
+            it.availability == AnimeCatalogAvailability.NOT_VERIFIED
+        })
+        assertEquals(1, result.candidates.count {
+            it.availability == AnimeCatalogAvailability.AVAILABLE &&
+                it.catalogEntry?.slug == entry.slug
+        })
+    }
+
+    @Test
+    fun groupsExactCatalogEntriesUnderOneUnambiguousKitsuTitle() = runTest {
+        val metadata = anime("blue-lock", "Blue Lock", "TV", emptyList())
+        val entries = listOf(
+            AnimeSamaSearchEntry(
+                slug = "blue-lock",
+                title = "Blue Lock",
+                detailUrl = "https://anime-sama.tv/catalogue/blue-lock/",
+                posterUrl = null,
+            ),
+            AnimeSamaSearchEntry(
+                slug = "blue-lock-extra",
+                title = "Blue Lock",
+                detailUrl = "https://anime-sama.tv/catalogue/blue-lock-extra/",
+                posterUrl = null,
+            ),
+        )
+        val kitsu = FakeMetadataProvider(mapOf("blue lock" to listOf(metadata)))
+        val catalog = FakeCatalogSource(entries = entries)
+        val cache = MemorySearchCache()
+
+        val result = repository(kitsu, catalog, cache).search("Blue Lock").toList().last()
+        val cachedResult = repository(kitsu, catalog, cache).search("Blue Lock").toList().last()
+        val candidate = cachedResult.candidates.single()
+
+        assertEquals(entries.map { it.slug }, result.candidates.single().catalogEntries.map { it.slug })
+        assertEquals(AnimeCatalogAvailability.AVAILABLE, candidate.availability)
+        assertEquals(entries.map { it.slug }, candidate.catalogEntries.map { it.slug })
+        assertEquals(2, catalog.detailRequests.get())
+    }
+
+    @Test
+    fun mergesExactKitsuDuplicatesUsingTheMostPopularRecordAsPrimary() = runTest {
+        val duplicate = anime(
+            "blue-lock-duplicate",
+            "Blue Lock",
+            "TV",
+            listOf("Blue Lock Show"),
+        ).copy(releaseYear = 2018, userCount = 10)
+        val popular = anime(
+            "blue-lock-popular",
+            "Blue Lock",
+            "TV",
+            emptyList(),
+        ).copy(releaseYear = 2018, userCount = 100)
+        val entry = AnimeSamaSearchEntry(
+            slug = "blue-lock",
+            title = "Blue Lock",
+            detailUrl = "https://anime-sama.tv/catalogue/blue-lock/",
+            posterUrl = null,
+        )
+        val kitsu = FakeMetadataProvider(
+            mapOf("blue lock" to listOf(duplicate, popular)),
+        )
+        val catalog = FakeCatalogSource(entries = listOf(entry))
+
+        val result = repository(kitsu, catalog).search("Blue Lock").toList().last()
+
+        assertEquals(1, result.candidates.size)
+        assertEquals("blue-lock-popular", result.candidates.single().anime.kitsuId)
+        assertTrue("Blue Lock Show" in result.candidates.single().anime.alternativeTitles)
+    }
+
+    @Test
+    fun groupsJujutsuKaisenSeasonsAndFilmsUnderTheMostPopularTitle() = runTest {
+        val root = anime("jjk-tv", "Jujutsu Kaisen", "TV", emptyList()).copy(
+            releaseYear = 2020,
+            userCount = 100,
+            popularityRank = 25,
+        )
+        val duplicateTitle = anime("jjk-ona", "Jujutsu Kaisen", "ONA", emptyList()).copy(
+            releaseYear = 2018,
+            userCount = 10,
+            popularityRank = 5_223,
+        )
+        val seasonTwo = anime(
+            "jjk-season-two",
+            "Jujutsu Kaisen Season 2",
+            "TV",
+            emptyList(),
+        ).copy(releaseYear = 2023, popularityRank = 476)
+        val film = anime("jjk-zero", "Jujutsu Kaisen 0", "movie", emptyList()).copy(
+            releaseYear = 2021,
+            popularityRank = 444,
+        )
+        val entries = listOf(
+            AnimeSamaSearchEntry(
+                slug = "jujutsu-kaisen",
+                title = "Jujutsu Kaisen",
+                detailUrl = "https://anime-sama.tv/catalogue/jujutsu-kaisen/",
+                posterUrl = null,
+            ),
+            AnimeSamaSearchEntry(
+                slug = "jujutsu-kaisen-saison-2",
+                title = "Jujutsu Kaisen Season 2",
+                detailUrl = "https://anime-sama.tv/catalogue/jujutsu-kaisen-saison-2/",
+                posterUrl = null,
+            ),
+            AnimeSamaSearchEntry(
+                slug = "jujutsu-kaisen-0",
+                title = "Jujutsu Kaisen 0",
+                detailUrl = "https://anime-sama.tv/catalogue/jujutsu-kaisen-0/",
+                posterUrl = null,
+            ),
+        )
+        val kitsu = FakeMetadataProvider(
+            mapOf("jujutsu kaisen" to listOf(root, duplicateTitle, seasonTwo, film)),
+        )
+        val catalog = FakeCatalogSource(entries = entries)
+
+        val result = repository(kitsu, catalog).search("JJK").toList().last()
+
+        val candidate = result.candidates.single()
+        assertEquals(AnimeCatalogAvailability.AVAILABLE, candidate.availability)
+        assertEquals("jjk-tv", candidate.anime.kitsuId)
+        assertEquals("Jujutsu Kaisen", candidate.anime.title)
+        assertEquals(entries.map { it.slug }, candidate.catalogEntries.map { it.slug })
+        assertTrue("Jujutsu Kaisen Season 2" in candidate.anime.alternativeTitles)
+        assertTrue("Jujutsu Kaisen 0" in candidate.anime.alternativeTitles)
+    }
+
+    @Test
+    fun displaysEveryKitsuCandidateReturnedByTheProvider() = runTest {
+        val metadata = (1..10).map { number ->
+            anime("long-series-$number", "Long Series $number", "TV", emptyList())
+        }
+        val kitsu = FakeMetadataProvider(mapOf("long series" to metadata))
+        val catalog = FakeCatalogSource()
+
+        val result = repository(kitsu, catalog).search("Long Series").toList().last()
+
+        assertEquals(10, result.candidates.count { it.anime.kitsuId != null })
+    }
+
+    @Test
     fun fallsBackToDeepSearchWhenHyphenatedCatalogUrlIsNotConfirmed() = runTest {
         val metadata = anime("beast-tamer", "Beast Tamer", "TV", emptyList())
         val entry = AnimeSamaSearchEntry(
@@ -432,7 +712,7 @@ class AnimeSearchRepositoryTest {
     }
 
     @Test
-    fun verifiesOnlyTheBoundedCatalogShortlist() = runTest {
+    fun verifiesAndDisplaysEveryCatalogResultWithoutAnAppLevelCap() = runTest {
         val metadata = anime("aot", "Attack on Titan", "TV", emptyList())
         val entries = (1..5).map { season ->
             AnimeSamaSearchEntry(
@@ -445,10 +725,31 @@ class AnimeSearchRepositoryTest {
         val kitsu = FakeMetadataProvider(mapOf("attack on titan" to listOf(metadata)))
         val catalog = FakeCatalogSource(entries = entries)
 
-        val result = repository(kitsu, catalog).search("Attack on Titan").toList().last()
+        val states = repository(kitsu, catalog).search("Attack on Titan").toList()
+        val result = states.last()
 
         assertEquals(AnimeSearchPhase.COMPLETE, result.phase)
-        assertEquals(3, catalog.detailRequests.get())
+        assertEquals(5, catalog.detailRequests.get())
+        assertEquals(
+            5,
+            result.candidates.count { it.availability == AnimeCatalogAvailability.AVAILABLE },
+        )
+        assertEquals(
+            1,
+            result.candidates.count {
+                it.anime.kitsuId == "aot" &&
+                    it.availability == AnimeCatalogAvailability.NOT_VERIFIED
+            },
+        )
+        val progressiveCatalogCounts = states
+            .filter { it.phase == AnimeSearchPhase.VERIFYING_ANIME_SAMA }
+            .map { state ->
+                state.candidates.count {
+                    it.availability == AnimeCatalogAvailability.AVAILABLE
+                }
+            }
+            .filter { it > 0 }
+        assertEquals(listOf(1, 2, 3, 4, 5), progressiveCatalogCounts)
     }
 
     @Test
@@ -568,9 +869,12 @@ class AnimeSearchRepositoryTest {
 
     private class FakeTmdbSearchSource(
         private val searchResults: List<TmdbAnimeMetadata> = emptyList(),
+        private val requestDelayMs: Long = 0,
     ) : TmdbAnimeSearchSource {
-        override suspend fun searchAnime(query: String, limit: Int): List<TmdbAnimeMetadata> =
-            searchResults.take(limit)
+        override suspend fun searchAnime(query: String, limit: Int): List<TmdbAnimeMetadata> {
+            if (requestDelayMs > 0) delay(requestDelayMs)
+            return searchResults.take(limit)
+        }
 
         override suspend fun trendingAnime(limit: Int): List<TmdbAnimeMetadata> =
             searchResults.take(limit)
