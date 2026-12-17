@@ -13,9 +13,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Response
 import java.io.IOException
-import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -50,12 +50,32 @@ data class KitsuMetadata(
     val subtype: String? = null,
     val episodeCount: Int? = null,
     val releaseYear: Int? = null,
+    val japaneseTitle: String? = null,
+    val averageRating: Double? = null,
+    val userCount: Int? = null,
+    val popularityRank: Int? = null,
+    val ratingRank: Int? = null,
+    val status: String? = null,
+    val updatedAt: String? = null,
 )
 
 data class KitsuEpisodeMetadata(
     val number: Int,
     val thumbnailUrl: String?,
+    val title: String? = null,
+    val synopsis: String? = null,
+    val durationMinutes: Int? = null,
 )
+
+enum class KitsuDiscoverySection {
+    TRENDING,
+    POPULAR,
+    TOP_RATED,
+    CURRENT_SEASON,
+    RECENTLY_UPDATED,
+    UPCOMING,
+    GENRE,
+}
 
 class KitsuMetadataProvider(
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -78,6 +98,7 @@ class KitsuMetadataProvider(
     private val searchCache = ConcurrentHashMap<String, TimedSearchCache>()
     private val searchRequests = ConcurrentHashMap<String, CompletableDeferred<List<KitsuMetadata>>>()
     private val episodeCache = ConcurrentHashMap<String, List<KitsuEpisodeMetadata>>()
+    private val discoveryCache = ConcurrentHashMap<String, TimedSearchCache>()
 
     override suspend fun search(title: String): KitsuMetadata? =
         matchKitsuMetadata(title, searchAll(title))
@@ -113,9 +134,14 @@ class KitsuMetadataProvider(
     }
 
     private suspend fun fetchSearchResults(title: String): List<KitsuMetadata> {
-        val encoded = URLEncoder.encode(title.trim(), "UTF-8")
+        val url = "$KITSU_API/anime".toHttpUrl()
+            .newBuilder()
+            .addQueryParameter("filter[text]", title.trim())
+            .addQueryParameter("include", "categories")
+            .addQueryParameter("page[limit]", "20")
+            .build()
         val request = Request.Builder()
-            .url("$KITSU_API/anime?filter%5Btext%5D=$encoded&page%5Blimit%5D=20")
+            .url(url)
             .header("Accept", "application/vnd.api+json")
             .header("Accept-Language", "fr-FR")
             .header("User-Agent", "LiliWatch/0.1")
@@ -128,10 +154,94 @@ class KitsuMetadataProvider(
             val body = response.body?.string()
                 ?.takeIf { it.isNotBlank() }
                 ?: throw IOException("Kitsu returned an empty search response.")
-            json.decodeFromString<KitsuPage>(body).data.map { item ->
-                item.toMetadata()
+            json.decodeFromString<KitsuPage>(body).let { page ->
+                page.data.map { item ->
+                    item.toMetadata(page.included)
+                }
             }
         }
+    }
+
+    suspend fun discover(
+        section: KitsuDiscoverySection,
+        season: String? = null,
+        seasonYear: Int? = null,
+        genreSlug: String? = null,
+        limit: Int = DISCOVERY_PAGE_SIZE,
+    ): List<KitsuMetadata> {
+        val cacheKey = listOf(
+            section.name,
+            season.orEmpty(),
+            seasonYear?.toString().orEmpty(),
+            genreSlug.orEmpty(),
+            limit.toString(),
+        ).joinToString(":")
+        val now = System.currentTimeMillis()
+        discoveryCache[cacheKey]?.let { cached ->
+            if (cached.expiresAt > now) return cached.results
+            discoveryCache.remove(cacheKey, cached)
+        }
+
+        val urlBuilder = when (section) {
+            KitsuDiscoverySection.TRENDING ->
+                "$KITSU_API/trending/anime".toHttpUrl().newBuilder()
+            else -> "$KITSU_API/anime".toHttpUrl().newBuilder()
+        }
+        when (section) {
+            KitsuDiscoverySection.TRENDING -> Unit
+            KitsuDiscoverySection.POPULAR -> urlBuilder.addQueryParameter("sort", "-userCount")
+            KitsuDiscoverySection.TOP_RATED -> urlBuilder.addQueryParameter("sort", "ratingRank")
+            KitsuDiscoverySection.CURRENT_SEASON -> {
+                urlBuilder.addQueryParameter("filter[season]", requireNotNull(season))
+                urlBuilder.addQueryParameter("filter[seasonYear]", requireNotNull(seasonYear).toString())
+                urlBuilder.addQueryParameter("sort", "-userCount")
+            }
+            KitsuDiscoverySection.RECENTLY_UPDATED ->
+                urlBuilder.addQueryParameter("sort", "-updatedAt")
+            KitsuDiscoverySection.UPCOMING -> {
+                urlBuilder.addQueryParameter("filter[status]", "upcoming")
+                urlBuilder.addQueryParameter("sort", "startDate")
+            }
+            KitsuDiscoverySection.GENRE -> {
+                urlBuilder.addQueryParameter("filter[categories]", requireNotNull(genreSlug))
+                urlBuilder.addQueryParameter("sort", "-userCount")
+            }
+        }
+        urlBuilder.addQueryParameter("include", "categories")
+        urlBuilder.addQueryParameter(
+            "page[limit]",
+            if (section == KitsuDiscoverySection.TOP_RATED) {
+                (limit * 3).coerceAtMost(60).toString()
+            } else {
+                limit.coerceIn(1, 20).toString()
+            },
+        )
+        val request = Request.Builder()
+            .url(urlBuilder.build())
+            .header("Accept", "application/vnd.api+json")
+            .header("Accept-Language", "fr-FR")
+            .header("User-Agent", "LiliWatch/0.1")
+            .build()
+        val page = execute(request).use { response ->
+            if (!response.isSuccessful) {
+                throw IOException("Kitsu returned HTTP ${response.code}.")
+            }
+            val body = response.body?.string()
+                ?.takeIf(String::isNotBlank)
+                ?: throw IOException("Kitsu returned an empty discovery response.")
+            json.decodeFromString<KitsuPage>(body)
+        }
+        val results = page.data.map { it.toMetadata(page.included) }
+            .let { values ->
+                if (section == KitsuDiscoverySection.TOP_RATED) {
+                    values.filter { (it.userCount ?: 0) >= TOP_RATED_MINIMUM_USER_COUNT }
+                        .take(limit.coerceIn(1, 20))
+                } else {
+                    values.take(limit.coerceIn(1, 20))
+                }
+            }
+        discoveryCache[cacheKey] = TimedSearchCache(results, now + DISCOVERY_CACHE_TTL_MS)
+        return results
     }
 
     private suspend fun execute(request: Request): Response =
@@ -177,6 +287,13 @@ class KitsuMetadataProvider(
                                     ?: item.attributes.thumbnail?.original
                                 )
                                 ?.takeIf { it.startsWith("https://") },
+                            title = item.attributes.canonicalTitle
+                                ?.trim()
+                                ?.takeIf(String::isNotEmpty),
+                            synopsis = item.attributes.synopsis
+                                ?.trim()
+                                ?.takeIf(String::isNotEmpty),
+                            durationMinutes = item.attributes.length?.takeIf { it > 0 },
                         )
                     }
                 }
@@ -192,11 +309,14 @@ class KitsuMetadataProvider(
         return results
     }
 
-    private fun KitsuAnime.toMetadata(): KitsuMetadata {
+    private fun KitsuAnime.toMetadata(included: List<KitsuIncluded> = emptyList()): KitsuMetadata {
         val canonicalTitle = attributes.canonicalTitle
             ?.takeIf { it.isNotBlank() }
             ?: attributes.titles?.values?.firstOrNull { it.isNotBlank() }
             .orEmpty()
+        val categoryIds = relationships?.categories?.data.orEmpty()
+            .map(KitsuRelationshipItem::id)
+            .toSet()
         val titles = buildList {
             canonicalTitle.takeIf { it.isNotBlank() }?.let(::add)
             attributes.titles?.values?.filterTo(this) { it.isNotBlank() }
@@ -209,12 +329,24 @@ class KitsuMetadataProvider(
                 it.equals(canonicalTitle, ignoreCase = true)
             },
             synopsis = attributes.synopsis?.trim()?.takeIf { it.isNotEmpty() },
-            genres = emptyList(),
+            genres = included.asSequence()
+                .filter { it.type == "categories" && it.id in categoryIds }
+                .mapNotNull { it.attributes.title?.takeIf(String::isNotBlank) }
+                .distinct()
+                .take(MAX_METADATA_GENRES)
+                .toList(),
             posterUrl = attributes.posterImage?.large
                 ?: attributes.posterImage?.original,
             subtype = attributes.subtype,
             episodeCount = attributes.episodeCount,
             releaseYear = attributes.startDate?.take(4)?.toIntOrNull(),
+            japaneseTitle = attributes.titles?.get("ja_jp"),
+            averageRating = attributes.averageRating?.toDoubleOrNull()?.div(10.0),
+            userCount = attributes.userCount,
+            popularityRank = attributes.popularityRank,
+            ratingRank = attributes.ratingRank,
+            status = attributes.status,
+            updatedAt = attributes.updatedAt,
         )
     }
 
@@ -222,6 +354,10 @@ class KitsuMetadataProvider(
         const val KITSU_API = "https://kitsu.io/api/edge"
         const val SEARCH_CACHE_TTL_MS = 6L * 60L * 60L * 1000L
         const val EMPTY_SEARCH_CACHE_TTL_MS = 2L * 60L * 1000L
+        const val DISCOVERY_PAGE_SIZE = 20
+        const val TOP_RATED_MINIMUM_USER_COUNT = 1_000
+        const val DISCOVERY_CACHE_TTL_MS = 6L * 60L * 60L * 1000L
+        const val MAX_METADATA_GENRES = 3
     }
 }
 
@@ -417,14 +553,10 @@ private fun candidateSeasonNumber(candidate: KitsuMetadata): Int? =
         ?.toIntOrNull()
 
 @Serializable
-internal data class KitsuPage(
-    val data: List<KitsuAnime> = emptyList(),
-)
-
-@Serializable
 internal data class KitsuAnime(
     val id: String,
     val attributes: KitsuAttributes,
+    val relationships: KitsuAnimeRelationships? = null,
 )
 
 @Serializable
@@ -437,12 +569,51 @@ internal data class KitsuAttributes(
     @SerialName("episodeCount") val episodeCount: Int? = null,
     @SerialName("posterImage") val posterImage: KitsuImage? = null,
     @SerialName("startDate") val startDate: String? = null,
+    @SerialName("averageRating") val averageRating: String? = null,
+    @SerialName("userCount") val userCount: Int? = null,
+    @SerialName("popularityRank") val popularityRank: Int? = null,
+    @SerialName("ratingRank") val ratingRank: Int? = null,
+    val status: String? = null,
+    @SerialName("updatedAt") val updatedAt: String? = null,
 )
 
 @Serializable
 internal data class KitsuImage(
     val large: String? = null,
     val original: String? = null,
+)
+
+@Serializable
+internal data class KitsuPage(
+    val data: List<KitsuAnime> = emptyList(),
+    val included: List<KitsuIncluded> = emptyList(),
+)
+
+@Serializable
+internal data class KitsuAnimeRelationships(
+    val categories: KitsuManyRelationship? = null,
+)
+
+@Serializable
+internal data class KitsuManyRelationship(
+    val data: List<KitsuRelationshipItem> = emptyList(),
+)
+
+@Serializable
+internal data class KitsuRelationshipItem(
+    val id: String,
+)
+
+@Serializable
+internal data class KitsuIncluded(
+    val id: String,
+    val type: String,
+    val attributes: KitsuIncludedAttributes,
+)
+
+@Serializable
+internal data class KitsuIncludedAttributes(
+    val title: String? = null,
 )
 
 @Serializable
@@ -459,4 +630,7 @@ internal data class KitsuEpisode(
 internal data class KitsuEpisodeAttributes(
     val number: Int? = null,
     val thumbnail: KitsuImage? = null,
+    @SerialName("canonicalTitle") val canonicalTitle: String? = null,
+    val synopsis: String? = null,
+    val length: Int? = null,
 )

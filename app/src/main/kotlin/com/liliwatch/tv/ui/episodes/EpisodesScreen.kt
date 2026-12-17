@@ -332,8 +332,17 @@ fun EpisodesScreen(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
+                                val episodeTitle = episode.title.takeUnless {
+                                    it.trim().matches(
+                                        Regex(
+                                            """(?:épisode|episode)\s*#?\s*0*${episode.number}""",
+                                            RegexOption.IGNORE_CASE,
+                                        ),
+                                    )
+                                }
                                 Text(
-                                    text = "Épisode ${episode.number} — ${episode.title}",
+                                    text = "Épisode ${episode.number}" +
+                                        episodeTitle?.let { " — $it" }.orEmpty(),
                                     style = MaterialTheme.typography.titleMedium,
                                     color = LiliTextPrimary,
                                     maxLines = 1,

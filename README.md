@@ -1,6 +1,6 @@
 # LiliWatch
 
-LiliWatch is an Android TV anime catalogue and playback app built with Kotlin and Jetpack Compose. It uses Kitsu to recognize titles, Anime-Sama to confirm catalogue availability and provide episode data, and AndroidX Media3 for playback. TMDB is an optional source for episode artwork.
+LiliWatch is an Android TV anime discovery and library prototype built with Kotlin and Jetpack Compose. Kitsu supplies anime metadata, discovery shelves and episode titles, synopses and artwork when available. TMDB is an optional source for additional metadata, discovery and episode artwork/synopses. The existing Anime-Sama connector parses catalog records and episode references; its terms have not been verified for distribution. No authorized online playback provider is currently configured; user-selected local video files can be opened through SAF and played with Media3.
 
 > This project is a prototype. Catalogue availability and playback depend on the upstream services and may change.
 
@@ -26,14 +26,13 @@ On macOS or Linux:
 
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
-## Optional TMDB artwork
+## Optional TMDB configuration
 
-TMDB artwork is optional; the app can use its other artwork sources without a TMDB token. For local development, provide a TMDB read access token using one of these methods:
+Each user can configure their own TMDB API key in **Settings → API Configuration → TMDB**. Register for an API key at [the TMDB website](https://www.themoviedb.org/) and consult the [official API getting-started guide](https://developer.themoviedb.org/docs/getting-started). Enter the key on the TV, test it, then save it. A failed validation does not replace a previously saved key; the key can also be removed from Settings.
 
-- Set the `TMDB_READ_ACCESS_TOKEN` environment variable or Gradle property.
-- Add `tmdb.readAccessToken=YOUR_TOKEN` to the ignored `local.properties` file.
+The key is stored on the device as AES-GCM ciphertext protected by Android Keystore and is excluded from Android backup. It is not injected into the APK, written to plain-text preferences, or logged by the app. It is sent only to TMDB when TMDB requests are made. Device compromise/root access is outside this local-storage protection; a public or commercial client should consider a server-side credential proxy and must follow TMDB's current terms and attribution requirements.
 
-Do not commit tokens or signing credentials. The app embeds this value in its build configuration, so it can be extracted from an APK; do not treat it as a secret suitable for a public client or production distribution. Follow TMDB's current API and attribution requirements.
+TMDB is optional: Kitsu search and catalog discovery continue to work without a key. Configuration takes effect immediately and persists across app restarts.
 
 ## Project layout
 
@@ -43,7 +42,15 @@ Do not commit tokens or signing credentials. The app embeds this value in its bu
 - `app/src/main/kotlin/.../ui/` — Compose screens and Android TV UI.
 - `app/src/test/` — unit tests.
 - `app/docs/design/` — player design references.
+- `docs/` — current architecture, provider research, identity and playback policy notes.
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development and pull request guidance.
+
+Current implementation notes:
+[architecture](docs/ARCHITECTURE.md),
+[provider matrix](docs/RESEARCH_AND_PROVIDER_MATRIX.md),
+[identity mapping](docs/IDENTITY_MAPPING.md),
+[playback policy](docs/PLAYBACK_PROVIDER_POLICY.md),
+[QA report](docs/QA_REPORT.md).
 
 ## License
 

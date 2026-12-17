@@ -134,9 +134,8 @@ fun DetailsScreen(
                 title = anime?.title ?: "Fiche introuvable",
                 subtitle = if (anime != null) {
                     buildList {
-                        if (anime.releaseYear > 0) add(anime.releaseYear.toString())
+                        anime.releaseYear?.let { add(it.toString()) }
                         add("${anime.seasons.size} saison${if (anime.seasons.size > 1) "s" else ""}")
-                        add("${anime.seasons.sumOf { it.episodes.size }} épisodes")
                     }.joinToString(" · ")
                 } else {
                     null
@@ -247,7 +246,7 @@ fun DetailsScreen(
                         )
                     }
 
-                    val fullSynopsis = anime.synopsis
+                    val fullSynopsis = anime.synopsis.orEmpty()
                     fullSynopsis
                         .takeIf { it.isNotBlank() }
                         ?.let { synopsis ->
@@ -314,7 +313,7 @@ fun DetailsScreen(
                             }
 
                             if (showFullSynopsis) {
-                                val fullSynopsis = anime.synopsis
+                                val fullSynopsis = anime.synopsis.orEmpty()
                                 Dialog(onDismissRequest = { showFullSynopsis = false }) {
                                     Column(
                                         modifier = Modifier

@@ -10,9 +10,9 @@ data class Anime(
     val id: String,
     val title: String,
     val alternativeTitles: List<String>,
-    val synopsis: String,
+    val synopsis: String?,
     val genres: List<String>,
-    val releaseYear: Int,
+    val releaseYear: Int?,
     val accentColor: Color,
     val secondaryColor: Color = accentColor.copy(alpha = 0.65f),
     val badgeLabel: String = "Catalogue",
@@ -23,6 +23,14 @@ data class Anime(
     val isFilm: Boolean = false,
     val kitsuId: String? = null,
     val catalogPosterUrl: String? = null,
+    val japaneseTitle: String? = null,
+    val format: String? = null,
+    val status: String? = null,
+    val rating: Double? = null,
+    val ratingCount: Int? = null,
+    val popularityRank: Int? = null,
+    val tmdbId: Long? = null,
+    val backdropUrl: String? = null,
 )
 
 /**
@@ -63,35 +71,6 @@ data class CatalogRow(
     val items: List<Anime>,
 )
 
-/**
- * Availability state reported for a player option.
- */
-enum class PlayerAvailability {
-    AVAILABLE,
-    UNAVAILABLE,
-}
-
-/**
- * Planned playback integration mode (simulated during prototype phase).
- */
-enum class PlayerMode {
-    SIMULATED,
-    NATIVE_MEDIA3,
-    EMBEDDED_WEB,
-}
-
-enum class PlaybackLanguage(val label: String) {
-    VOSTFR("VOSTFR"),
-    VF("VF"),
-    VF2("VF2"),
-    VA("VA"),
-    VJ("VJ"),
-    VAR("VAR"),
-    VKR("VKR"),
-    VCN("VCN"),
-    VQC("VQC"),
-}
-
 fun catalogVersionOption(language: String): String? =
     when (language.trim().uppercase(Locale.ROOT)) {
         "VOSTFR" -> "VOSTFR"
@@ -104,17 +83,3 @@ fun catalogVersionOption(language: String): String? =
         "VQC" -> "VQC"
         else -> null
     }
-
-/**
- * Represents a player choice for a specific episode.
- */
-data class PlayerOption(
-    val id: String,
-    val label: String,
-    val availability: PlayerAvailability,
-    val mode: PlayerMode,
-    val statusNote: String,
-    val sourceName: String? = null,
-    val referenceId: String? = null,
-    val language: String = "VOSTFR",
-)

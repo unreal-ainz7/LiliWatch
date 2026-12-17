@@ -3,6 +3,11 @@
 Audit date: December 12, 2026
 Scope: source and build configuration review; no application code changed.
 
+Historical snapshot only. The checkout has since changed; use
+`PROJECT_STATUS.md` and `docs/ARCHITECTURE.md` for current behavior. In
+particular, the fake catalog and sample-player findings below describe the
+audited revision, not the current runtime.
+
 ## Executive summary
 
 LiliWatch is a native Compose for TV prototype with Navigation 3, a Room-backed library/cache, an Anime-Sama HTML connector, Kitsu metadata lookup, and Media3/WebView playback paths. The screens and playback components are substantial, but the app's composition root still selects `FakeAnimeRepository` for core screens while separately grafting real search results into in-memory state. The current source contains demonstrable fabricated catalog and playback values. The first engineering priority is to stop presenting those values as real data and make the real-versus-demo boundary explicit before expanding the redesign.

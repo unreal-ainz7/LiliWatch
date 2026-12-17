@@ -7,6 +7,8 @@ import com.liliwatch.tv.data.catalog.AnimeSamaSlugMatch
 import com.liliwatch.tv.data.metadata.KitsuEpisodeMetadata
 import com.liliwatch.tv.data.metadata.KitsuMetadata
 import com.liliwatch.tv.data.metadata.MetadataProvider
+import com.liliwatch.tv.data.metadata.TmdbAnimeMetadata
+import com.liliwatch.tv.data.metadata.TmdbAnimeSearchSource
 import com.liliwatch.tv.data.metadata.normalizeAnimeTitle
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -17,6 +19,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -39,6 +42,8 @@ class AnimeSearchRepositoryTest {
 
         assertEquals("Beast Tamer", result.candidates.single().anime.title)
         assertEquals(AnimeCatalogAvailability.CHECK_FAILED, result.candidates.single().availability)
+        assertNull(result.candidates.single().anime.releaseYear)
+        assertNull(result.candidates.single().anime.synopsis)
     }
 
     @Test
@@ -87,6 +92,69 @@ class AnimeSearchRepositoryTest {
     }
 
     @Test
+    fun usesConfirmedTmdbAnimeWhenKitsuHasNoMatchingTitle() = runTest {
+        val kitsu = FakeMetadataProvider(emptyMap())
+        val catalog = FakeCatalogSource()
+        val tmdb = FakeTmdbSearchSource(
+            searchResults = listOf(
+                TmdbAnimeMetadata(
+                    tmdbId = 987,
+                    title = "Ninja Kamui",
+                    originalTitle = "Ninja Kamui",
+                    synopsis = "A former ninja seeks revenge.",
+                    posterUrl = "https://image.tmdb.org/t/p/w500/poster.jpg",
+                    backdropUrl = null,
+                    releaseYear = 2024,
+                    rating = 8.1,
+                    ratingCount = 500,
+                    isConfirmedAnime = true,
+                ),
+            ),
+        )
+
+        val result = repository(kitsu, catalog, tmdbSearchSource = tmdb)
+            .search("Ninja Kamui")
+            .toList()
+            .last()
+
+        assertEquals(AnimeSearchPhase.COMPLETE, result.phase)
+        assertEquals("tmdb:987", result.candidates.single().anime.id)
+        assertEquals(AnimeCatalogAvailability.NOT_VERIFIED, result.candidates.single().availability)
+        assertEquals(8.1, result.candidates.single().anime.rating!!, 0.0)
+    }
+
+    @Test
+    fun emitsFastTmdbResultsWhileKitsuIsStillSearching() = runTest {
+        val kitsu = FakeMetadataProvider(emptyMap(), requestDelayMs = 1_000)
+        val catalog = FakeCatalogSource()
+        val tmdb = FakeTmdbSearchSource(
+            searchResults = listOf(
+                TmdbAnimeMetadata(
+                    tmdbId = 987,
+                    title = "Ninja Kamui",
+                    originalTitle = "Ninja Kamui",
+                    synopsis = null,
+                    posterUrl = null,
+                    backdropUrl = null,
+                    releaseYear = 2024,
+                    rating = 8.1,
+                    ratingCount = 500,
+                    isConfirmedAnime = true,
+                ),
+            ),
+        )
+
+        val states = repository(kitsu, catalog, tmdbSearchSource = tmdb)
+            .search("Ninja Kamui")
+            .toList()
+        val firstResults = states.first { it.candidates.isNotEmpty() }
+
+        assertEquals(AnimeSearchPhase.SEARCHING_KITSU, firstResults.phase)
+        assertEquals("tmdb:987", firstResults.candidates.single().anime.id)
+        assertTrue(firstResults.message.orEmpty().contains("TMDB"))
+    }
+
+    @Test
     fun surfacesKitsuNetworkErrorsInsteadOfReportingNoResults() = runTest {
         val kitsu = FakeMetadataProvider(emptyMap(), failure = IOException("offline"))
         val catalog = FakeCatalogSource()
@@ -95,6 +163,27 @@ class AnimeSearchRepositoryTest {
 
         assertEquals(AnimeSearchPhase.ERROR, result.phase)
         assertTrue(result.message.orEmpty().contains("Kitsu"))
+    }
+
+    @Test
+    fun keepsAnimeSamaResultsWhenKitsuIsUnavailable() = runTest {
+        val kitsu = FakeMetadataProvider(emptyMap(), failure = IOException("offline"))
+        val entry = AnimeSamaSearchEntry(
+            slug = "beast-tamer",
+            title = "Beast Tamer",
+            detailUrl = "https://anime-sama.tv/catalogue/beast-tamer/",
+            posterUrl = "https://cdn.example/beast-tamer.webp",
+        )
+        val catalog = FakeCatalogSource(entries = listOf(entry))
+
+        val result = repository(kitsu, catalog).search("Beast Tamer").toList().last()
+
+        assertEquals(AnimeSearchPhase.COMPLETE, result.phase)
+        assertEquals(AnimeCatalogAvailability.AVAILABLE, result.candidates.single().availability)
+        assertEquals("as:beast-tamer", result.candidates.single().anime.id)
+        assertEquals(entry.detailUrl, result.candidates.single().catalogEntry?.detailUrl)
+        assertTrue(result.message.orEmpty().contains("Kitsu"))
+        assertEquals(AnimeSearchFailureKind.NETWORK, result.failure?.kind)
     }
 
     @Test
@@ -130,6 +219,20 @@ class AnimeSearchRepositoryTest {
         assertEquals(listOf("Blue Lock"), kitsu.queries)
         assertEquals(listOf("Blue Lock"), catalog.queries)
         search.await()
+    }
+
+    @Test
+    fun doesNotRepeatAnimeSamaSearchWithAliasAfterConnectionFailure() = runTest {
+        val metadata = anime("aot", "Attack on Titan", "TV", listOf("Shingeki no Kyojin"))
+        val kitsu = FakeMetadataProvider(mapOf("attack on titan" to listOf(metadata)))
+        val catalog = FakeCatalogSource(searchFailure = IOException("offline"))
+
+        val result = repository(kitsu, catalog).search("A.O.T").toList().last()
+
+        assertEquals(listOf("A.O.T"), catalog.queries)
+        assertEquals(AnimeSearchPhase.COMPLETE, result.phase)
+        assertEquals(AnimeCatalogAvailability.CHECK_FAILED, result.candidates.single().availability)
+        assertEquals(AnimeSearchFailureKind.NETWORK, result.failure?.kind)
     }
 
     @Test
@@ -190,6 +293,8 @@ class AnimeSearchRepositoryTest {
         assertEquals(AnimeSearchPhase.COMPLETE, result.phase)
         assertEquals(AnimeCatalogAvailability.AVAILABLE, result.candidates.single().availability)
         assertEquals("as:beast-tamer", result.candidates.single().anime.id)
+        assertNull(result.candidates.single().anime.releaseYear)
+        assertNull(result.candidates.single().anime.synopsis)
         assertEquals(AnimeCatalogAvailability.AVAILABLE, cachedResult.candidates.single().availability)
     }
 
@@ -414,11 +519,13 @@ class AnimeSearchRepositoryTest {
         kitsu: FakeMetadataProvider,
         catalog: FakeCatalogSource,
         cache: MemorySearchCache = MemorySearchCache(),
+        tmdbSearchSource: TmdbAnimeSearchSource? = null,
     ) = AnimeSearchRepository(
         metadataProvider = kitsu,
         catalogProvider = catalog,
         cache = cache,
         nowMillis = { cache.now },
+        tmdbSearchSource = tmdbSearchSource,
     )
 
     private fun anime(
@@ -457,6 +564,16 @@ class AnimeSearchRepositoryTest {
         }
 
         override suspend fun episodes(kitsuId: String): List<KitsuEpisodeMetadata> = emptyList()
+    }
+
+    private class FakeTmdbSearchSource(
+        private val searchResults: List<TmdbAnimeMetadata> = emptyList(),
+    ) : TmdbAnimeSearchSource {
+        override suspend fun searchAnime(query: String, limit: Int): List<TmdbAnimeMetadata> =
+            searchResults.take(limit)
+
+        override suspend fun trendingAnime(limit: Int): List<TmdbAnimeMetadata> =
+            searchResults.take(limit)
     }
 
     private class FakeCatalogSource(

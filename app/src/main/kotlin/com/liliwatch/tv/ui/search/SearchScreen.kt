@@ -80,6 +80,7 @@ import kotlinx.serialization.SerializationException
 fun SearchScreen(
     onOpenHome: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenCatalog: () -> Unit = {},
     onBack: () -> Unit,
     onAnimeSelected: (String) -> Unit,
     onSearch: (String) -> kotlinx.coroutines.flow.Flow<AnimeSearchState>,
@@ -92,6 +93,7 @@ fun SearchScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var isFieldFocused by remember { mutableStateOf(false) }
     var searchState by remember { mutableStateOf(AnimeSearchState(AnimeSearchPhase.IDLE)) }
+    var resultsQuery by rememberSaveable { mutableStateOf("") }
     var retryAttempt by remember { mutableIntStateOf(0) }
     var focusedResultId by rememberSaveable(query) { mutableStateOf<String?>(null) }
     var resultIndex by rememberSaveable(query) { mutableIntStateOf(0) }
@@ -104,6 +106,7 @@ fun SearchScreen(
     val resultFocusRequester = remember { FocusRequester() }
     var lastQueryAtListTop by rememberSaveable { mutableStateOf(query) }
     val candidates = searchState.candidates
+    val providerFailure = searchState.failure
     val isSearching = searchState.phase == AnimeSearchPhase.SEARCHING_KITSU ||
         searchState.phase == AnimeSearchPhase.VERIFYING_ANIME_SAMA
     val searchFailed = searchState.phase == AnimeSearchPhase.ERROR
@@ -112,16 +115,29 @@ fun SearchScreen(
         val trimmedQuery = query.trim()
         if (trimmedQuery.length < 2) {
             searchState = AnimeSearchState(AnimeSearchPhase.IDLE)
+            resultsQuery = ""
             return@LaunchedEffect
         }
         searchState = AnimeSearchState(
             phase = AnimeSearchPhase.SEARCHING_KITSU,
+            candidates = searchState.candidates,
             message = "Recherche des titres sur Kitsu…",
         )
         delay(350)
         try {
             onSearch(trimmedQuery).collect { state ->
-                searchState = state
+                if (state.candidates.isNotEmpty()) {
+                    resultsQuery = trimmedQuery
+                }
+                val keepPreviousCandidates = state.candidates.isEmpty() &&
+                    searchState.candidates.isNotEmpty() &&
+                    (state.phase == AnimeSearchPhase.SEARCHING_KITSU ||
+                        state.phase == AnimeSearchPhase.VERIFYING_ANIME_SAMA)
+                searchState = if (keepPreviousCandidates) {
+                    state.copy(candidates = searchState.candidates)
+                } else {
+                    state
+                }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -161,6 +177,10 @@ fun SearchScreen(
 
     val headerSubtitle = when {
         query.trim().length < 2 -> "Kitsu découvre · Anime-Sama vérifie la disponibilité"
+        isSearching && candidates.isNotEmpty() && resultsQuery != query.trim() ->
+            "Recherche en cours · résultats précédents conservés"
+        providerFailure != null && candidates.isNotEmpty() ->
+            "Résultats partiels · vérification d’un fournisseur indisponible"
         searchFailed && candidates.isNotEmpty() -> "Résultats partiels · vérification interrompue"
         searchFailed -> "Recherche indisponible"
         searchState.phase == AnimeSearchPhase.VERIFYING_ANIME_SAMA ->
@@ -179,6 +199,7 @@ fun SearchScreen(
             onSelectHome = onOpenHome,
             onSelectSearch = {},
             onSelectSettings = onOpenSettings,
+            onSelectCatalog = onOpenCatalog,
         )
 
         Column(
@@ -417,6 +438,34 @@ fun SearchScreen(
                             color = LiliTextSecondary,
                         )
                     }
+                    if (providerFailure != null && !searchFailed) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(LiliSurface)
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = searchState.message ?: "Résultats partiels.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = LiliTextSecondary,
+                                )
+                                Text(
+                                    text = providerFailure.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = LiliTextMuted,
+                                )
+                            }
+                            RetryButton(onClick = { retryAttempt++ })
+                        }
+                    }
                     if (searchFailed) {
                         Row(
                             modifier = Modifier
@@ -544,7 +593,7 @@ private fun SearchResultCard(
                 )
                 Text(
                     text = buildList {
-                        if (anime.releaseYear > 0) add(anime.releaseYear.toString())
+                        anime.releaseYear?.let { add(it.toString()) }
                         addAll(anime.genres.take(2))
                     }.joinToString(" · ").ifBlank { "Anime découvert" },
                     style = MaterialTheme.typography.bodySmall,
@@ -575,9 +624,9 @@ private fun SearchResultCard(
                         maxLines = 1,
                     )
                 }
-                if (anime.synopsis.isNotBlank()) {
+                if (!anime.synopsis.isNullOrBlank()) {
                     Text(
-                        text = anime.synopsis,
+                        text = anime.synopsis.orEmpty(),
                         style = MaterialTheme.typography.bodySmall,
                         color = LiliTextSecondary,
                         maxLines = 1,

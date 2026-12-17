@@ -15,21 +15,19 @@ import org.junit.Test
 
 class AnimeSamaHtmlConnectorTest {
     @Test
-    fun findsSeasonOneEvenWhenCatalogDetailHasNoDeclaredSeasonPanel() = runTest {
+    fun doesNotGuessSeasonRouteWhenCatalogDetailHasNoDeclaredSeasonPanel() = runTest {
+        val requests = mutableListOf<String>()
         val client = OkHttpClient.Builder()
             .addInterceptor { chain ->
                 val path = chain.request().url.encodedPath
-                val html = if (path == "/catalogue/beast-tamer/saison1/vostfr/") {
-                    """<script>var eps1 = ["lien:135064","lien:135067","lien:135070"];</script>"""
-                } else {
-                    """
+                requests += path
+                val html = """
                     <html><head>
                       <title>Beast Tamer | Anime-Sama</title>
                       <meta property="og:title" content="Beast Tamer | Anime-Sama">
                       <meta name="description" content="Beast Tamer synopsis">
                     </head><body></body></html>
-                    """.trimIndent()
-                }
+                """.trimIndent()
                 Response.Builder()
                     .request(chain.request())
                     .protocol(Protocol.HTTP_1_1)
@@ -51,10 +49,8 @@ class AnimeSamaHtmlConnectorTest {
 
         val match = connector.findBySlug("beast-tamer")
 
-        assertEquals("beast-tamer", match?.entry?.slug)
-        assertEquals(true, match?.details?.hasCatalogEpisodes)
-        assertEquals(1, match?.details?.seasons?.size)
-        assertEquals(1, match?.details?.seasons?.firstOrNull()?.seasonNumber)
+        assertNull(match)
+        assertEquals(listOf("/catalogue/beast-tamer/"), requests)
     }
 
     @Test

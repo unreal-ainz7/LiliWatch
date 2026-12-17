@@ -1,6 +1,34 @@
 # LiliWatch project status
 
-Updated: December 13, 2026
+Updated: December 15, 2026
+
+## Current implementation notes
+
+- Unknown anime release years and synopses are nullable; the UI omits unknown
+  years and no longer shows a partial episode count as a series total.
+- The sample Big Buck Bunny fallback has been removed. The player-selection
+  route and Home report that no authorized online provider is configured and
+  offer a user-initiated SAF picker for local video files. Local playback has
+  not yet been smoke-tested on a TV.
+- The undocumented Anime-Sama stream resolver has been removed. Media3/WebView
+  UI presence is not proof of an integrated or permitted online playback source.
+- Details no longer synthesize a `Saison 1` URL when the catalog page declares
+  no season. If no real season declaration/link is available, the title is not
+  marked episode-available. This means Beast Tamer may remain unavailable until
+  its real season route can be obtained from catalog data without guessing.
+- Library/search-history DAO writes now use a composition-owned coroutine
+  scope instead of detached `CoroutineScope` instances.
+- Search terms are no longer written to Android logs.
+- Current architecture, provider research, identity limitations and playback
+  policy are documented in `docs/`.
+
+## Validation — December 15, 2026
+
+- `.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug`: passed using the
+  Android Studio JBR.
+- `git diff --check`: passed.
+- `adb devices -l`: no devices attached; no TV/emulator validation is claimed.
+- Full outcomes and remaining risks: `docs/QA_REPORT.md`.
 
 ## Miniatures, chargements et commandes — implémentés
 
@@ -109,18 +137,17 @@ Updated: December 13, 2026
 - ADB validation reached the TV at `192.168.137.3:5555`, the debug APK installed and the app remained running.
 - D-pad navigation opened the Search route and moved the focus into the field; the exact Beast Tamer text input remains limited by the TV's AZERTY keyboard automation.
 
-## Beast Tamer episode detection correction
+## Beast Tamer episode detection investigation
 
 - The live Beast Tamer detail and season routes return HTTP 200; the season page contains real `eps1`/`lien:` episode references.
-- Added direct Saison 1 route confirmation for VOSTFR, VF, VA and VKR when catalog declarations are absent or return no confirmed episode references.
+- A prior change probed constructed Saison 1 routes when the detail page had no season declaration. That fallback has now been removed because it guessed a catalog URL and season identity.
 - Added cache key versions `v3` for slug and catalog availability mappings and removed long-lived `NO_EPISODES`/`CHECK_FAILED` mapping cache entries.
-- Added deterministic tests for episode arrays, later named episode arrays and details with no declared season panel.
-- Full unit tests and debug APK build pass after the correction.
-- TV navigation remains device-dependent; ADB captures were not enough to claim exact user text-entry or final playback validation.
+- Parser tests cover episode arrays and a detail page with no declared season; the latter now confirms that no inferred season URL is requested.
+- The exact Beast Tamer result after removing the guessed-route fallback has not been validated on the TV; it may correctly remain unavailable until the catalog provides a real season declaration/link.
 
 ## Remaining work
 
 - Repeat the catalog check with several titles to cover differing page layouts and version availability.
-- Re-test the full episode-to-player route when Anime-Sama details load.
-- Confirm actual video frames on the TV; an ADB screenshot alone did not establish that the video surface rendered visibly.
-- Verify timeline focus-based seeking and behavior with single-quality streams.
+- Smoke-test SAF local video selection and Media3 playback on an Android TV.
+- Review Anime-Sama authorization and terms before connecting any online playback source.
+- Implement and migrate a persistent identity-mapping model, library restoration, and episode progress.

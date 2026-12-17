@@ -1,7 +1,10 @@
 package com.liliwatch.tv
 
 import android.content.Context
+import android.content.ActivityNotFoundException
 import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -9,9 +12,9 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
-import com.liliwatch.tv.playback.PlaybackSessionManager
 import com.liliwatch.tv.data.metadata.KitsuMetadataProvider
 import com.liliwatch.tv.data.metadata.KitsuMetadata
+import com.liliwatch.tv.data.metadata.KitsuEpisodeMetadata
 import com.liliwatch.tv.data.metadata.TmdbMetadataProvider
 import com.liliwatch.tv.data.metadata.matchKitsuMetadata
 import com.liliwatch.tv.data.metadata.matchKitsuSeasonMetadata
@@ -26,16 +29,14 @@ import com.liliwatch.tv.data.local.HistoryEntity
 import com.liliwatch.tv.data.local.SearchHistoryEntity
 import com.liliwatch.tv.data.local.LiliWatchDatabase
 import com.liliwatch.tv.ui.library.LibraryScreen
-import com.liliwatch.tv.ui.components.AnimeSamaConnectionScreen
 import com.liliwatch.tv.ui.components.RailDestination
 import com.liliwatch.tv.ui.player.Media3PlayerScreen
 import com.liliwatch.tv.ui.player.AnimeSamaWebViewScreen
-import com.liliwatch.tv.data.catalog.AnimeSamaPlaybackProvider
 import com.liliwatch.tv.data.catalog.AnimeSamaHttpClient
 import com.liliwatch.tv.data.catalog.AnimeSamaDomainConfig
 import com.liliwatch.tv.data.catalog.AnimeSamaDomainResolver
+import com.liliwatch.tv.data.catalog.AnimeDiscoveryRepository
 import com.liliwatch.tv.data.catalog.filterAnimeSamaSeasonsForLanguage
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.onEach
@@ -47,6 +48,9 @@ import com.liliwatch.tv.data.catalog.AnimeSamaEpisode
 import com.liliwatch.tv.data.search.AnimeCatalogAvailability
 import com.liliwatch.tv.data.search.AnimeSearchRepository
 import com.liliwatch.tv.data.search.RoomAnimeSearchCache
+import com.liliwatch.tv.data.settings.EncryptedTmdbApiKeyStorage
+import com.liliwatch.tv.data.settings.HttpTmdbApiKeyValidator
+import com.liliwatch.tv.data.settings.TmdbApiConfigurationRepository
 import com.liliwatch.tv.domain.model.Anime
 import com.liliwatch.tv.domain.model.Season
 import com.liliwatch.tv.domain.model.Episode
@@ -57,6 +61,7 @@ import java.io.IOException
 import com.liliwatch.tv.ui.details.DetailsScreen
 import com.liliwatch.tv.ui.episodes.EpisodesScreen
 import com.liliwatch.tv.ui.home.HomeScreen
+import com.liliwatch.tv.ui.catalog.CatalogScreen
 import com.liliwatch.tv.ui.player.PlayerSelectionScreen
 import com.liliwatch.tv.ui.search.SearchScreen
 import com.liliwatch.tv.ui.settings.SettingsScreen
@@ -64,6 +69,7 @@ import com.liliwatch.tv.ui.settings.SettingsScreen
 @Composable
 fun LiliWatchNavigation() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val domainPreferences = remember(context) {
         context.getSharedPreferences("anime_sama", Context.MODE_PRIVATE)
     }
@@ -75,17 +81,7 @@ fun LiliWatchNavigation() {
             ) ?: AnimeSamaDomainConfig.DEFAULT_BASE_URL,
         )
     }
-    var domainStartupState by remember {
-        mutableStateOf(AnimeSamaStartupState.CONNECTING)
-    }
-    var domainStartupError by remember { mutableStateOf<String?>(null) }
-    var domainRetry by remember { mutableStateOf(0) }
-    var continueWithSavedDomain by remember { mutableStateOf(false) }
-
-    LaunchedEffect(animeSamaDomainConfig, domainRetry) {
-        domainStartupState = AnimeSamaStartupState.CONNECTING
-        domainStartupError = null
-        continueWithSavedDomain = false
+    LaunchedEffect(animeSamaDomainConfig) {
         try {
             val resolvedBaseUrl = withContext(Dispatchers.IO) {
                 AnimeSamaDomainResolver().resolve()
@@ -94,40 +90,30 @@ fun LiliWatchNavigation() {
             domainPreferences.edit()
                 .putString(AnimeSamaDomainConfig.PREFERENCE_KEY, resolvedBaseUrl)
                 .apply()
-            domainStartupState = AnimeSamaStartupState.CONNECTED
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: IOException) {
             Log.w("AnimeSamaDomain", "Could not resolve the current Anime-Sama domain.", error)
-            domainStartupError = error.message
-                ?.takeIf { it.isNotBlank() }
-                ?: "Le site relais n’a pas répondu."
-            domainStartupState = AnimeSamaStartupState.FAILED
         }
     }
 
-    if (domainStartupState == AnimeSamaStartupState.CONNECTING) {
-        AnimeSamaConnectionScreen(
-            isConnecting = true,
-            currentDomain = animeSamaDomainConfig.baseUrl,
-        )
-        return
-    }
-    if (domainStartupState == AnimeSamaStartupState.FAILED && !continueWithSavedDomain) {
-        AnimeSamaConnectionScreen(
-            isConnecting = false,
-            currentDomain = animeSamaDomainConfig.baseUrl,
-            errorMessage = "Vérification du domaine impossible : ${domainStartupError.orEmpty()}",
-            onRetry = { domainRetry++ },
-            onContinueWithCurrentDomain = { continueWithSavedDomain = true },
-        )
-        return
-    }
-
-    val sessionManager = remember { PlaybackSessionManager() }
     val metadataProvider = remember { KitsuMetadataProvider() }
-    val tmdbMetadataProvider = remember {
-        TmdbMetadataProvider(BuildConfig.TMDB_READ_ACCESS_TOKEN)
+    val tmdbConfigurationRepository = remember(context) {
+        TmdbApiConfigurationRepository(
+            storage = EncryptedTmdbApiKeyStorage(context.applicationContext),
+            validator = HttpTmdbApiKeyValidator(),
+        )
+    }
+    LaunchedEffect(tmdbConfigurationRepository) { tmdbConfigurationRepository.initialize() }
+    val tmdbConfiguration by tmdbConfigurationRepository.state.collectAsState()
+    val tmdbMetadataProvider = remember(tmdbConfigurationRepository) {
+        TmdbMetadataProvider(apiKeySource = { tmdbConfigurationRepository.currentApiKey() })
+    }
+    val animeDiscoveryRepository = remember(metadataProvider, tmdbMetadataProvider) {
+        AnimeDiscoveryRepository(
+            kitsu = metadataProvider,
+            tmdb = tmdbMetadataProvider,
+        )
     }
     val animeSamaHttpClient = remember(animeSamaDomainConfig) {
         AnimeSamaHttpClient(domainConfig = animeSamaDomainConfig)
@@ -135,34 +121,65 @@ fun LiliWatchNavigation() {
     val animeSamaConnector = remember(animeSamaHttpClient) {
         AnimeSamaHtmlConnector(animeSamaHttpClient, animeSamaDomainConfig)
     }
-    val animeSamaPlaybackProvider = remember(animeSamaHttpClient) {
-        AnimeSamaPlaybackProvider(animeSamaHttpClient)
-    }
     val database = remember(context) { LiliWatchDatabase.create(context) }
     val libraryDao = remember(database) { database.libraryDao() }
     val searchHistoryDao = remember(database) { database.searchHistoryDao() }
-    val searchRepository = remember(metadataProvider, animeSamaConnector, libraryDao) {
+    val searchRepository = remember(
+        metadataProvider,
+        animeSamaConnector,
+        libraryDao,
+        tmdbMetadataProvider,
+    ) {
         AnimeSearchRepository(
             metadataProvider = metadataProvider,
             catalogProvider = animeSamaConnector,
             cache = RoomAnimeSearchCache(libraryDao),
+            tmdbSearchSource = tmdbMetadataProvider,
         )
     }
     val favoriteIds by libraryDao.favoriteIds().collectAsState(initial = emptyList())
     val historyIds by libraryDao.historyIds().collectAsState(initial = emptyList())
     val recentSearches by searchHistoryDao.searchHistory().collectAsState(initial = emptyList())
     val backStack = rememberNavBackStack(HomeRoute)
+    var localPlaybackError by remember { mutableStateOf<String?>(null) }
+    val localVideoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            if (uri.scheme != "content") {
+                localPlaybackError = "Le sélecteur n’a pas fourni un fichier local pris en charge."
+                return@rememberLauncherForActivityResult
+            }
+            localPlaybackError = null
+            backStack.add(
+                PlaybackRoute(
+                    url = uri.toString(),
+                    useMedia3 = true,
+                    animeTitle = "Fichier local",
+                ),
+            )
+        }
+    }
+    fun openLocalVideoPicker() {
+        localPlaybackError = null
+        try {
+            localVideoPicker.launch(arrayOf("video/*"))
+        } catch (_: ActivityNotFoundException) {
+            localPlaybackError = "Aucun sélecteur de fichiers n’est disponible."
+        }
+    }
     var realCatalog by remember { mutableStateOf(emptyMap<String, Anime>()) }
+    var verifiedAnimeIds by remember { mutableStateOf(emptySet<String>()) }
     var realEntries by remember {
         mutableStateOf(emptyMap<String, com.liliwatch.tv.data.catalog.AnimeSamaSearchEntry>())
     }
     var catalogSeasonsByAnime by remember {
         mutableStateOf(emptyMap<String, List<AnimeSamaSeason>>())
     }
-    val homeRows = remember(realCatalog) {
-        realCatalog.values.toList()
+    val homeRows = remember(realCatalog, verifiedAnimeIds) {
+        realCatalog.values.filter { it.id in verifiedAnimeIds }
             .takeIf { it.isNotEmpty() }
-            ?.let { listOf(CatalogRow("recently-verified", "Animes vérifiés récemment", it)) }
+            ?.let { listOf(CatalogRow("available-catalog", "Disponibles sur Anime-Sama", it)) }
             .orEmpty()
     }
 
@@ -188,9 +205,12 @@ fun LiliWatchNavigation() {
                 HomeScreen(
                     rows = homeRows,
                     onOpenSearch = { switchTopLevel(SearchRoute) },
+                    onOpenCatalog = { switchTopLevel(CatalogRoute) },
                     onOpenSettings = { switchTopLevel(SettingsRoute) },
                     onOpenMyList = { switchTopLevel(MyListRoute) },
                     onOpenHistory = { switchTopLevel(HistoryRoute) },
+                    onOpenLocalVideo = { openLocalVideoPicker() },
+                    localPlaybackError = localPlaybackError,
                     onAnimeSelected = { animeId -> backStack.add(DetailsRoute(animeId)) },
                 )
             }
@@ -199,6 +219,7 @@ fun LiliWatchNavigation() {
                 SearchScreen(
                     onOpenHome = { switchTopLevel(HomeRoute) },
                     onOpenSettings = { switchTopLevel(SettingsRoute) },
+                    onOpenCatalog = { switchTopLevel(CatalogRoute) },
                     onBack = { backStack.removeLastOrNull() },
                     onAnimeSelected = { animeId ->
                         backStack.add(DetailsRoute(animeId))
@@ -209,6 +230,9 @@ fun LiliWatchNavigation() {
                                 realCatalog = realCatalog + state.candidates.associate {
                                     it.anime.id to it.anime
                                 }
+                                verifiedAnimeIds = verifiedAnimeIds + state.candidates
+                                    .filter { it.availability == AnimeCatalogAvailability.AVAILABLE }
+                                    .map { it.anime.id }
                                 realEntries = realEntries + state.candidates
                                     .mapNotNull { candidate ->
                                         candidate.catalogEntry?.let { candidate.anime.id to it }
@@ -219,27 +243,48 @@ fun LiliWatchNavigation() {
                     },
                     recentQueries = recentSearches.map(SearchHistoryEntity::query),
                     onHistorySelected = { query ->
-                        CoroutineScope(Dispatchers.IO).launch {
+                        scope.launch {
                             searchHistoryDao.touch(query, System.currentTimeMillis())
                         }
                     },
                     onHistoryRemoved = { query ->
-                        CoroutineScope(Dispatchers.IO).launch {
+                        scope.launch {
                             searchHistoryDao.delete(query)
                         }
                     },
                     onHistoryCleared = {
-                        CoroutineScope(Dispatchers.IO).launch {
+                        scope.launch {
                             searchHistoryDao.clear()
                         }
                     },
                     onQueryCommitted = { query ->
-                        CoroutineScope(Dispatchers.IO).launch {
+                        scope.launch {
                             searchHistoryDao.put(query, System.currentTimeMillis())
                         }
                     },
                 )
             }
+
+            entry<CatalogRoute> {
+                CatalogScreen(
+                    onOpenHome = { switchTopLevel(HomeRoute) },
+                    onOpenSearch = { switchTopLevel(SearchRoute) },
+                    onOpenSettings = { switchTopLevel(SettingsRoute) },
+                    onOpenMyList = { switchTopLevel(MyListRoute) },
+                    onOpenHistory = { switchTopLevel(HistoryRoute) },
+                    onBack = { backStack.removeLastOrNull() },
+                    onAnimeSelected = { animeId -> backStack.add(DetailsRoute(animeId)) },
+                    isTmdbConfigured = tmdbConfiguration.hasKey,
+                    loadCatalog = {
+                        animeDiscoveryRepository.load().also { loaded ->
+                            realCatalog = realCatalog + loaded.rows
+                                .flatMap(CatalogRow::items)
+                                .associateBy(Anime::id)
+                        }
+                    },
+                )
+            }
+
             entry<DetailsRoute> { route ->
                 val anime = remember(route.animeId, realCatalog) {
                     realCatalog[route.animeId]
@@ -345,7 +390,7 @@ fun LiliWatchNavigation() {
                     isFavorite = isFavorite,
                     detailsStatus = detailsStatus,
                     onToggleFavorite = {
-                        CoroutineScope(Dispatchers.IO).launch {
+                        scope.launch {
                             if (isFavorite) {
                                 libraryDao.removeFavorite(route.animeId)
                             } else {
@@ -356,7 +401,7 @@ fun LiliWatchNavigation() {
                         }
                     },
                     onViewed = {
-                        CoroutineScope(Dispatchers.IO).launch {
+                        scope.launch {
                             libraryDao.markViewed(
                                 HistoryEntity(route.animeId, System.currentTimeMillis()),
                             )
@@ -530,43 +575,17 @@ fun LiliWatchNavigation() {
                 val episode = remember(season, route.episodeId) {
                     season?.episodes?.firstOrNull { it.id == route.episodeId }
                 }
-                val options = emptyList<com.liliwatch.tv.domain.model.PlayerOption>()
                 PlayerSelectionScreen(
                     animeTitle = anime?.title ?: "Anime inconnu",
                     seasonTitle = season?.title ?: "Saison",
                     episodeTitle = episode?.title ?: "Épisode",
-                    options = options,
-                    sessionManager = sessionManager,
                     onBack = { backStack.removeLastOrNull() },
-                    onOpenTestPlayback = {
-                        backStack.add(
-                            TestPlaybackRoute(
-                                url = "https://storage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
-                                directMp4 = true,
-                            ),
-                        )
-                    },
-                    seasonUrl = season?.sourceUrl,
-                    episodeNumber = episode?.number ?: 1,
-                    playbackProvider = animeSamaPlaybackProvider,
-                    onPlaybackResolved = { url, directMp4 ->
-                        backStack.add(
-                            TestPlaybackRoute(
-                                url = url,
-                                directMp4 = directMp4,
-                                animeTitle = anime?.title,
-                                seasonTitle = season?.title,
-                                episodeNumber = episode?.number,
-                                animeId = route.animeId,
-                                seasonId = route.seasonId,
-                                episodeId = episode?.id,
-                            ),
-                        )
-                    },
+                    onChooseLocalVideo = { openLocalVideoPicker() },
+                    localPlaybackError = localPlaybackError,
                 )
             }
-            entry<TestPlaybackRoute> { route ->
-                if (route.directMp4) {
+            entry<PlaybackRoute> { route ->
+                if (route.useMedia3) {
                     val playerAnime = route.animeId?.let(realCatalog::get)
                     val playerSeason = playerAnime?.seasons?.firstOrNull {
                         it.id == route.seasonId
@@ -621,7 +640,12 @@ fun LiliWatchNavigation() {
                 SettingsScreen(
                     onOpenHome = { switchTopLevel(HomeRoute) },
                     onOpenSearch = { switchTopLevel(SearchRoute) },
+                    onOpenCatalog = { switchTopLevel(CatalogRoute) },
                     onBack = { backStack.removeLastOrNull() },
+                    tmdbConfiguration = tmdbConfiguration,
+                    onTestTmdbApiKey = tmdbConfigurationRepository::test,
+                    onSaveTmdbApiKey = tmdbConfigurationRepository::save,
+                    onClearTmdbApiKey = tmdbConfigurationRepository::clear,
                 )
             }
             entry<MyListRoute> {
@@ -632,6 +656,7 @@ fun LiliWatchNavigation() {
                     onOpenHome = { switchTopLevel(HomeRoute) },
                     onOpenSearch = { switchTopLevel(SearchRoute) },
                     onOpenSettings = { switchTopLevel(SettingsRoute) },
+                    onOpenCatalog = { switchTopLevel(CatalogRoute) },
                     onOpenMyList = {},
                     onOpenHistory = { switchTopLevel(HistoryRoute) },
                     onAnimeSelected = { animeId -> backStack.add(DetailsRoute(animeId)) },
@@ -645,6 +670,7 @@ fun LiliWatchNavigation() {
                     onOpenHome = { switchTopLevel(HomeRoute) },
                     onOpenSearch = { switchTopLevel(SearchRoute) },
                     onOpenSettings = { switchTopLevel(SettingsRoute) },
+                    onOpenCatalog = { switchTopLevel(CatalogRoute) },
                     onOpenMyList = { switchTopLevel(MyListRoute) },
                     onOpenHistory = {},
                     onAnimeSelected = { animeId -> backStack.add(DetailsRoute(animeId)) },
@@ -652,12 +678,6 @@ fun LiliWatchNavigation() {
             }
         },
     )
-}
-
-private enum class AnimeSamaStartupState {
-    CONNECTING,
-    CONNECTED,
-    FAILED,
 }
 
 private suspend fun resolveKitsuSeason(
@@ -708,18 +728,20 @@ private suspend fun buildEpisodeArtwork(
 ): List<Episode> {
     if (episodes.isEmpty()) return emptyList()
 
-    val kitsuThumbnails = kitsuId?.let { id ->
+    val kitsuEpisodes = kitsuId?.let { id ->
         withContext(Dispatchers.IO) {
             metadataProvider.episodes(id)
-        }.mapNotNull { item ->
-            item.thumbnailUrl?.let { item.number to it }
-        }.toMap()
+        }.associateBy(KitsuEpisodeMetadata::number)
     }.orEmpty()
-    val tmdbThumbnails = if (season.contentType == "Série" &&
+    val needsTmdbEpisodeData = episodes.any { episode ->
+        val kitsu = kitsuEpisodes[episode.number]
+        kitsu?.thumbnailUrl == null || kitsu.synopsis.isNullOrBlank() || kitsu.title.isNullOrBlank()
+    }
+    val tmdbEpisodes = if (season.contentType == "Série" &&
         seasonNumber != null &&
-        episodes.any { it.number !in kitsuThumbnails }
+        needsTmdbEpisodeData
     ) {
-        tmdbMetadataProvider.episodeThumbnails(
+        tmdbMetadataProvider.episodeDetails(
             title = title,
             alternativeTitles = alternativeTitles,
             seasonNumber = seasonNumber,
@@ -729,8 +751,10 @@ private suspend fun buildEpisodeArtwork(
     }
 
     return episodes.map { episode ->
-        val kitsuThumbnail = kitsuThumbnails[episode.number]
-        val tmdbThumbnail = tmdbThumbnails[episode.number]
+        val kitsuEpisode = kitsuEpisodes[episode.number]
+        val tmdbEpisode = tmdbEpisodes[episode.number]
+        val kitsuThumbnail = kitsuEpisode?.thumbnailUrl
+        val tmdbThumbnail = tmdbEpisode?.thumbnailUrl
         val primaryThumbnail = kitsuThumbnail ?: tmdbThumbnail
         val fallbackThumbnails = buildList {
             if (kitsuThumbnail != null) tmdbThumbnail?.let(::add)
@@ -740,7 +764,13 @@ private suspend fun buildEpisodeArtwork(
         Episode(
             id = "episode:${episode.number}",
             number = episode.number,
-            title = "Épisode ${episode.number}",
+            title = kitsuEpisode?.title
+                ?: tmdbEpisode?.title
+                ?: "Épisode ${episode.number}",
+            summary = kitsuEpisode?.synopsis
+                ?: tmdbEpisode?.synopsis
+                ?: "",
+            durationMinutes = kitsuEpisode?.durationMinutes ?: tmdbEpisode?.durationMinutes,
             sourceReference = episode.reference,
             posterUrl = primaryThumbnail,
             fallbackPosterUrls = fallbackThumbnails,

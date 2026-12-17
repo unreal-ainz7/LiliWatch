@@ -10,6 +10,9 @@ data object HomeRoute : NavKey
 data object SearchRoute : NavKey
 
 @Serializable
+data object CatalogRoute : NavKey
+
+@Serializable
 data class DetailsRoute(val animeId: String) : NavKey
 
 @Serializable
@@ -35,9 +38,9 @@ data object MyListRoute : NavKey
 data object HistoryRoute : NavKey
 
 @Serializable
-data class TestPlaybackRoute(
+data class PlaybackRoute(
     val url: String,
-    val directMp4: Boolean,
+    val useMedia3: Boolean,
     val animeTitle: String? = null,
     val seasonTitle: String? = null,
     val episodeNumber: Int? = null,

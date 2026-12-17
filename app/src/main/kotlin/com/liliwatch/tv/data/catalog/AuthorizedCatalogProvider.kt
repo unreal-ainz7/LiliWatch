@@ -85,7 +85,7 @@ class AnimeSamaHtmlConnector(
             throw IOException("Anime-Sama returned an empty search response.")
         }
         val entries = parseAnimeSamaSearchResults(html, baseUrl)
-        Log.d("AnimeSama", "Search '${query.trim()}': ${entries.size} result(s)")
+        Log.d("AnimeSama", "Search returned ${entries.size} result(s)")
         return entries
     }
 
@@ -198,44 +198,12 @@ class AnimeSamaHtmlConnector(
         val declaredSeasons = orderAnimeSamaSeasons(
             parseAnimeSamaCatalogSeasons(document, entry.slug, detailUrl, domainConfig.baseUrl),
         )
-        var resolvedSeasons = declaredSeasons
-        var firstSeason = resolvedSeasons.firstOrNull()
-        var seasonHtml = firstSeason?.let { loadSeasonHtml(it.url) }
-
-        if (seasonHtml == null ||
-            parseAnimeSamaEpisodeReferencesFromHtml(seasonHtml).isEmpty()
-        ) {
-            val confirmedSeasonRoutes = buildList {
-                for (language in listOf("vostfr", "vf", "va", "vkr")) {
-                    val knownRoute =
-                        "${domainConfig.baseUrl}/catalogue/${entry.slug}/saison1/$language/"
-                    val knownRouteHtml = loadSeasonHtml(knownRoute) ?: continue
-                    if (parseAnimeSamaEpisodeReferencesFromHtml(knownRouteHtml).isNotEmpty()) {
-                        val knownSeason = AnimeSamaSeason(
-                            name = "Saison 1",
-                            url = knownRoute,
-                            language = language.uppercase(),
-                            contentType = "Série",
-                            seasonNumber = 1,
-                        )
-                        add(knownSeason)
-                        if (seasonHtml == null ||
-                            parseAnimeSamaEpisodeReferencesFromHtml(seasonHtml).isEmpty()
-                        ) {
-                            seasonHtml = knownRouteHtml
-                            firstSeason = knownSeason
-                        }
-                    }
-                }
-            }
-            if (confirmedSeasonRoutes.isNotEmpty()) {
-                resolvedSeasons = orderAnimeSamaSeasons(
-                    (confirmedSeasonRoutes + resolvedSeasons).distinctBy { it.url },
-                )
-            }
-        }
+        val resolvedSeasons = declaredSeasons
+        val firstSeason = resolvedSeasons.firstOrNull()
+        val seasonHtml = firstSeason?.let { loadSeasonHtml(it.url) }
+        val seasonPageBaseUrl = firstSeason?.url ?: detailUrl
         val seasonDocument = seasonHtml?.let { html ->
-            Jsoup.parse(html, firstSeason?.url ?: detailUrl)
+            Jsoup.parse(html, seasonPageBaseUrl)
         }
         val declaredLanguageUrls = LinkedHashMap<String, String>()
         resolvedSeasons.forEach { season ->

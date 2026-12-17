@@ -43,4 +43,56 @@ class TmdbMetadataProviderTest {
             images,
         )
     }
+
+    @Test
+    fun confirmsAnimeOnlyWithAnimationAndJapaneseOriginEvidence() {
+        val japaneseAnimation = TmdbTvShow(
+            id = 1,
+            originalLanguage = "ja",
+            genreIds = listOf(16),
+        )
+        val japaneseDrama = TmdbTvShow(
+            id = 2,
+            originalLanguage = "ja",
+            genreIds = listOf(18),
+        )
+        val nonJapaneseAnimation = TmdbTvShow(
+            id = 3,
+            originalLanguage = "en",
+            originCountry = listOf("US"),
+            genreIds = listOf(16),
+        )
+
+        assertEquals(true, japaneseAnimation.isConfirmedAnime())
+        assertEquals(false, japaneseDrama.isConfirmedAnime())
+        assertEquals(false, nonJapaneseAnimation.isConfirmedAnime())
+    }
+
+    @Test
+    fun parsesEpisodeTitleSynopsisThumbnailAndRuntime() {
+        val episodes = parseTmdbEpisodeMetadata(
+            """
+            {
+              "episodes": [{
+                "episode_number": 2,
+                "name": "The Next Step",
+                "overview": "A short episode summary.",
+                "still_path": "/episode-two.jpg",
+                "runtime": 23
+              }]
+            }
+            """.trimIndent(),
+        )
+
+        assertEquals(
+            TmdbEpisodeMetadata(
+                number = 2,
+                title = "The Next Step",
+                synopsis = "A short episode summary.",
+                thumbnailUrl = "https://image.tmdb.org/t/p/w500/episode-two.jpg",
+                durationMinutes = 23,
+            ),
+            episodes[2],
+        )
+    }
 }

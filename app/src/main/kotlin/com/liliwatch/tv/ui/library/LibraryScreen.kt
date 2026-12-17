@@ -28,6 +28,7 @@ fun LibraryScreen(
     onOpenHome: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenCatalog: () -> Unit = {},
     onOpenMyList: () -> Unit,
     onOpenHistory: () -> Unit,
     onAnimeSelected: (String) -> Unit,
@@ -38,6 +39,7 @@ fun LibraryScreen(
             onSelectHome = onOpenHome,
             onSelectSearch = onOpenSearch,
             onSelectSettings = onOpenSettings,
+            onSelectCatalog = onOpenCatalog,
             onSelectList = onOpenMyList,
             onSelectHistory = onOpenHistory,
         )

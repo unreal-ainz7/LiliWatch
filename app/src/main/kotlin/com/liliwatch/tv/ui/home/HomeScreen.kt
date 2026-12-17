@@ -22,8 +22,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
@@ -32,10 +30,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
@@ -46,16 +42,17 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.liliwatch.tv.domain.model.Anime
 import com.liliwatch.tv.domain.model.CatalogRow
+import com.liliwatch.tv.ui.components.AnimeArtwork
 import com.liliwatch.tv.ui.components.AnimePosterCard
 import com.liliwatch.tv.ui.components.RailDestination
-import com.liliwatch.tv.ui.components.StylizedPosterArtwork
 import com.liliwatch.tv.ui.components.TvNavigationRail
 import com.liliwatch.tv.ui.theme.LiliBackground
+import com.liliwatch.tv.ui.theme.LiliError
 import com.liliwatch.tv.ui.theme.LiliFocusBorder
 import com.liliwatch.tv.ui.theme.LiliPrimary
-import com.liliwatch.tv.ui.theme.LiliPrimaryContainer
 import com.liliwatch.tv.ui.theme.LiliSecondary
 import com.liliwatch.tv.ui.theme.LiliSurface
+import com.liliwatch.tv.ui.theme.LiliSubtleBorder
 import com.liliwatch.tv.ui.theme.LiliSurfaceVariant
 import com.liliwatch.tv.ui.theme.LiliTextMuted
 import com.liliwatch.tv.ui.theme.LiliTextPrimary
@@ -69,6 +66,8 @@ fun HomeScreen(
     onOpenMyList: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
     onOpenCatalog: () -> Unit = {},
+    onOpenLocalVideo: () -> Unit = {},
+    localPlaybackError: String? = null,
     onAnimeSelected: (String) -> Unit,
 ) {
     val defaultAnime = remember(rows) { rows.firstOrNull()?.items?.firstOrNull() }
@@ -90,7 +89,18 @@ fun HomeScreen(
         )
 
         Column(modifier = Modifier.fillMaxSize()) {
-            HomeTopBar(onOpenSearch = onOpenSearch)
+            HomeTopBar(
+                onOpenSearch = onOpenSearch,
+                onOpenLocalVideo = onOpenLocalVideo,
+            )
+            localPlaybackError?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LiliError,
+                    modifier = Modifier.padding(start = 48.dp, top = 8.dp),
+                )
+            }
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -108,46 +118,72 @@ fun HomeScreen(
 
                 if (rows.isEmpty()) {
                     item(key = "empty-catalog") {
-                        Column(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
+                                .height(260.dp)
+                                .clip(RoundedCornerShape(20.dp))
                                 .background(LiliSurface)
-                                .padding(horizontal = 32.dp, vertical = 28.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                                .border(1.dp, LiliSubtleBorder, RoundedCornerShape(20.dp))
+                                .padding(horizontal = 36.dp, vertical = 28.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(32.dp),
                         ) {
-                            Text(
-                                text = "Commencez votre découverte",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = LiliSecondary,
-                            )
-                            Text(
-                                text = "Votre catalogue est vide",
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = LiliTextPrimary,
-                            )
-                            Text(
-                                text = "Recherchez un anime pour afficher les fiches et les saisons disponibles.",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = LiliTextSecondary,
-                            )
-                            Button(
-                                onClick = onOpenSearch,
-                                shape = ButtonDefaults.shape(shape = RoundedCornerShape(999.dp)),
-                                colors = ButtonDefaults.colors(
-                                    containerColor = LiliPrimary,
-                                    contentColor = Color(0xFF001D33),
-                                    focusedContainerColor = LiliSecondary,
-                                    focusedContentColor = Color(0xFF002023),
-                                ),
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                Text(
+                                    text = "BIENVENUE DANS LILIWATCH",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = LiliSecondary,
+                                )
+                                Text(
+                                    text = "Votre prochaine série commence ici",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = LiliTextPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "Recherchez un titre pour consulter sa fiche et les saisons confirmées au catalogue.",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = LiliTextSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Button(
+                                    onClick = onOpenSearch,
+                                    shape = ButtonDefaults.shape(shape = RoundedCornerShape(12.dp)),
+                                    colors = ButtonDefaults.colors(
+                                        containerColor = LiliPrimary,
+                                        contentColor = Color(0xFF001D33),
+                                        focusedContainerColor = LiliSecondary,
+                                        focusedContentColor = Color(0xFF002023),
+                                    ),
                                 ) {
-                                    Icon(Icons.Filled.Search, contentDescription = null)
-                                    Text("Rechercher un anime", style = MaterialTheme.typography.labelLarge)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Icon(Icons.Filled.Search, contentDescription = null)
+                                        Text("Rechercher un anime", style = MaterialTheme.typography.labelLarge)
+                                    }
                                 }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(148.dp)
+                                    .clip(CircleShape)
+                                    .background(LiliPrimary.copy(alpha = 0.12f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Search,
+                                    contentDescription = null,
+                                    tint = LiliPrimary,
+                                    modifier = Modifier.size(72.dp),
+                                )
                             }
                         }
                     }
@@ -157,9 +193,7 @@ fun HomeScreen(
                             title = row.title,
                             items = row.items,
                             onAnimeSelected = onAnimeSelected,
-                            onFocused = { anime ->
-                                if (row.id == "row-featured") heroAnime.value = anime
-                            },
+                            onFocused = { anime -> heroAnime.value = anime },
                         )
                     }
                 }
@@ -169,7 +203,10 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HomeTopBar(onOpenSearch: () -> Unit) {
+private fun HomeTopBar(
+    onOpenSearch: () -> Unit,
+    onOpenLocalVideo: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -218,22 +255,16 @@ private fun HomeTopBar(onOpenSearch: () -> Unit) {
 
         Spacer(modifier = Modifier.weight(1f))
 
-        Card(
-            onClick = onOpenSearch,
-            modifier = Modifier.size(44.dp),
-            shape = CardDefaults.shape(shape = CircleShape),
-            colors = CardDefaults.colors(
-                containerColor = LiliPrimary,
-                focusedContainerColor = LiliFocusBorder,
+        Button(
+            onClick = onOpenLocalVideo,
+            colors = ButtonDefaults.colors(
+                containerColor = LiliSurface,
+                contentColor = LiliTextPrimary,
+                focusedContainerColor = LiliPrimary,
+                focusedContentColor = LiliBackground,
             ),
         ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = "K",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
-                )
-            }
+            Text("Lire un fichier local", style = MaterialTheme.typography.labelLarge)
         }
     }
 }
@@ -243,134 +274,81 @@ private fun HeroBanner(
     anime: Anime,
     onOpenDetails: () -> Unit,
 ) {
+    val metadata = buildList {
+        anime.releaseYear?.let { add(it.toString()) }
+        if (anime.isFilm) add("Film")
+        if (anime.genres.isNotEmpty()) add(anime.genres.take(2).joinToString(" · "))
+    }.joinToString("  •  ")
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(300.dp),
+            .height(320.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(LiliSurface),
         contentAlignment = Alignment.TopStart,
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Row(modifier = Modifier.fillMaxSize()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .width(560.dp)
-                        .background(LiliSurface)
-                        .padding(start = 28.dp, end = 16.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = "À la une",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(LiliPrimary)
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
-                        Text(
-                            text = anime.title,
-                            style = MaterialTheme.typography.displaySmall,
-                            color = LiliTextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = anime.synopsis,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = LiliTextSecondary,
-                            maxLines = 3,
-                            overflow = TextOverflow.Clip,
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Card(
-                                onClick = onOpenDetails,
-                                modifier = Modifier
-                                    .width(150.dp)
-                                    .height(44.dp),
-                                shape = CardDefaults.shape(shape = RoundedCornerShape(8.dp)),
-                                colors = CardDefaults.colors(
-                                    containerColor = LiliPrimary,
-                                    focusedContainerColor = LiliFocusBorder,
-                                ),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.PlayArrow,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                    Text(
-                                        text = "Regarder",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = Color.White,
-                                    )
-                                }
-                            }
-                            Card(
-                                onClick = {},
-                                modifier = Modifier
-                                    .width(150.dp)
-                                    .height(44.dp),
-                                shape = CardDefaults.shape(shape = RoundedCornerShape(8.dp)),
-                                colors = CardDefaults.colors(
-                                    containerColor = LiliSurfaceVariant,
-                                    focusedContainerColor = LiliPrimaryContainer,
-                                ),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Add,
-                                        contentDescription = null,
-                                        tint = LiliTextPrimary,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                    Text(
-                                        text = "Ma liste",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = LiliTextPrimary,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .weight(1f)
-                        .border(
-                            width = 1.dp,
-                            color = LiliPrimary.copy(alpha = 0.12f),
-                            shape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
-                        ),
-                ) {
-                    StylizedPosterArtwork(
-                        anime = anime,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp)),
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(22.dp),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "DISPONIBLE AU CATALOGUE",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = LiliSecondary,
+                )
+                Text(
+                    text = anime.title,
+                    style = MaterialTheme.typography.displaySmall,
+                    color = LiliTextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (metadata.isNotBlank()) {
+                    Text(
+                        text = metadata,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LiliTextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
+                anime.synopsis?.takeIf(String::isNotBlank)?.let { synopsis ->
+                    Text(
+                        text = synopsis,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = LiliTextSecondary,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Button(
+                    onClick = onOpenDetails,
+                    shape = ButtonDefaults.shape(shape = RoundedCornerShape(12.dp)),
+                    colors = ButtonDefaults.colors(
+                        containerColor = LiliPrimary,
+                        contentColor = Color(0xFF001D33),
+                        focusedContainerColor = LiliSecondary,
+                        focusedContentColor = Color(0xFF002023),
+                    ),
+                ) {
+                    Text("Voir la fiche", style = MaterialTheme.typography.labelLarge)
+                }
             }
+            AnimeArtwork(
+                anime = anime,
+                modifier = Modifier
+                    .width(190.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(14.dp)),
+            )
         }
     }
 }
@@ -404,7 +382,7 @@ private fun CatalogShelf(
             )
             Spacer(modifier = Modifier.weight(1f))
             Text(
-                text = "Voir tout",
+                text = "${items.size} titres",
                 style = MaterialTheme.typography.bodyMedium,
                 color = LiliTextMuted,
             )
