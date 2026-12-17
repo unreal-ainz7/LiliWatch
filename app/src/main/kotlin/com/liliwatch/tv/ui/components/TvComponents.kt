@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -48,6 +47,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -106,8 +106,6 @@ fun TvNavigationRail(
     onSelectCatalog: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val railExpanded = true
-
     Column(
         modifier = modifier
             .fillMaxHeight()
@@ -118,17 +116,15 @@ fun TvNavigationRail(
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.padding(
-                    horizontal = if (railExpanded) 7.dp else 4.dp,
-                    vertical = 6.dp,
-                ),
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 Box(
                     modifier = Modifier
-                        .size(if (railExpanded) 38.dp else 34.dp)
+                        .size(38.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(LiliPrimary),
                     contentAlignment = Alignment.Center,
@@ -140,15 +136,6 @@ fun TvNavigationRail(
                         modifier = Modifier.size(21.dp),
                     )
                 }
-                if (railExpanded) {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = LiliTypographyTokens.navigation.copy(fontWeight = FontWeight.Bold),
-                        color = LiliTextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Clip,
-                    )
-                }
             }
 
             Column(
@@ -158,50 +145,38 @@ fun TvNavigationRail(
                 RailNavItem(
                     destination = RailDestination.HOME,
                     label = stringResource(R.string.navigation_home),
-                    expanded = railExpanded,
                     isSelected = selected == RailDestination.HOME,
                     onClick = onSelectHome,
-                    onFocusChanged = {},
                 )
                 RailNavItem(
                     destination = RailDestination.SEARCH,
                     label = stringResource(R.string.navigation_search),
-                    expanded = railExpanded,
                     isSelected = selected == RailDestination.SEARCH,
                     onClick = onSelectSearch,
-                    onFocusChanged = {},
                 )
                 RailNavItem(
                     destination = RailDestination.CATALOG,
                     label = stringResource(R.string.navigation_catalog),
-                    expanded = railExpanded,
                     isSelected = selected == RailDestination.CATALOG,
                     onClick = onSelectCatalog,
-                    onFocusChanged = {},
                 )
                 RailNavItem(
                     destination = RailDestination.LIST,
                     label = stringResource(R.string.navigation_my_list),
-                    expanded = railExpanded,
                     isSelected = selected == RailDestination.LIST,
                     onClick = onSelectList,
-                    onFocusChanged = {},
                 )
                 RailNavItem(
                     destination = RailDestination.HISTORY,
                     label = stringResource(R.string.navigation_history),
-                    expanded = railExpanded,
                     isSelected = selected == RailDestination.HISTORY,
                     onClick = onSelectHistory,
-                    onFocusChanged = {},
                 )
                 RailNavItem(
                     destination = RailDestination.SETTINGS,
                     label = stringResource(R.string.navigation_settings),
-                    expanded = railExpanded,
                     isSelected = selected == RailDestination.SETTINGS,
                     onClick = onSelectSettings,
-                    onFocusChanged = {},
                 )
             }
         }
@@ -230,10 +205,8 @@ fun SideNav(
 private fun RailNavItem(
     destination: RailDestination,
     label: String,
-    expanded: Boolean,
     isSelected: Boolean,
     onClick: () -> Unit,
-    onFocusChanged: (Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val bgColor = when {
@@ -246,11 +219,10 @@ private fun RailNavItem(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .height(74.dp)
             .tvFocusable(RoundedCornerShape(16.dp))
             .onFocusChanged {
                 focused = it.isFocused
-                onFocusChanged(it.isFocused)
             },
         shape = CardDefaults.shape(shape = RoundedCornerShape(16.dp)),
         colors = CardDefaults.colors(
@@ -265,16 +237,12 @@ private fun RailNavItem(
             ),
         ),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = if (expanded && (focused || isSelected)) 12.dp else 0.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (expanded && (focused || isSelected)) {
-                Arrangement.spacedBy(10.dp)
-            } else {
-                Arrangement.Center
-            },
+                .padding(vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
             RailDestinationIcon(
                 destination = destination,
@@ -282,7 +250,7 @@ private fun RailNavItem(
                 tint = if (focused || isSelected) LiliSecondary else LiliTextSecondary,
             )
             AnimatedVisibility(
-                visible = expanded && (focused || isSelected),
+                visible = focused || isSelected,
                 enter = fadeIn(tween(100)),
                 exit = fadeOut(tween(80)),
             ) {
@@ -292,6 +260,7 @@ private fun RailNavItem(
                     color = if (focused || isSelected) LiliSecondary else LiliTextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
                 )
             }
         }
