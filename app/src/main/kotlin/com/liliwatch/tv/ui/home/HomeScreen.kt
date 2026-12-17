@@ -1,5 +1,10 @@
 package com.liliwatch.tv.ui.home
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
@@ -30,8 +36,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
@@ -40,10 +48,12 @@ import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import coil.compose.AsyncImage
 import com.liliwatch.tv.domain.model.Anime
 import com.liliwatch.tv.domain.model.CatalogRow
 import com.liliwatch.tv.ui.components.AnimeArtwork
 import com.liliwatch.tv.ui.components.AnimePosterCard
+import com.liliwatch.tv.ui.components.AnimeRatingStars
 import com.liliwatch.tv.ui.components.RailDestination
 import com.liliwatch.tv.ui.components.TvNavigationRail
 import com.liliwatch.tv.ui.theme.LiliBackground
@@ -61,17 +71,25 @@ import com.liliwatch.tv.ui.theme.LiliTextSecondary
 @Composable
 fun HomeScreen(
     rows: List<CatalogRow>,
+    recentlyViewed: List<Anime>,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenCatalog: () -> Unit = {},
     onOpenMyList: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
-    onOpenCatalog: () -> Unit = {},
     onOpenLocalVideo: () -> Unit = {},
     localPlaybackError: String? = null,
     onAnimeSelected: (String) -> Unit,
 ) {
-    val defaultAnime = remember(rows) { rows.firstOrNull()?.items?.firstOrNull() }
-    val heroAnime = remember(defaultAnime) { mutableStateOf(defaultAnime) }
+    val allHomeAnime = remember(rows, recentlyViewed) {
+        (rows.flatMap(CatalogRow::items) + recentlyViewed).distinctBy(Anime::id)
+    }
+    val heroAnime = remember { mutableStateOf<Anime?>(null) }
+    androidx.compose.runtime.LaunchedEffect(allHomeAnime) {
+        if (allHomeAnime.none { it.id == heroAnime.value?.id }) {
+            heroAnime.value = allHomeAnime.firstOrNull()
+        }
+    }
 
     Row(
         modifier = Modifier
@@ -109,14 +127,37 @@ fun HomeScreen(
             ) {
                 item(key = "hero") {
                     heroAnime.value?.let { featured ->
-                        HeroBanner(
-                            anime = featured,
-                            onOpenDetails = { onAnimeSelected(featured.id) },
+                        AnimatedContent(
+                            targetState = featured,
+                            transitionSpec = {
+                                fadeIn(tween(360)) togetherWith fadeOut(tween(220))
+                            },
+                            label = "home-featured-anime",
+                        ) { anime ->
+                            HeroBanner(
+                                anime = anime,
+                                isCatalogConfirmed = rows.any { row ->
+                                    row.items.any { it.id == anime.id }
+                                },
+                                onOpenDetails = { onAnimeSelected(anime.id) },
+                            )
+                        }
+                    }
+                }
+
+                if (recentlyViewed.isNotEmpty()) {
+                    item(key = "recently-viewed") {
+                        CatalogShelf(
+                            title = "Récemment consultés",
+                            items = recentlyViewed,
+                            statusLabel = "Fiche consultée",
+                            onAnimeSelected = onAnimeSelected,
+                            onFocused = { anime -> heroAnime.value = anime },
                         )
                     }
                 }
 
-                if (rows.isEmpty()) {
+                if (rows.isEmpty() && recentlyViewed.isEmpty()) {
                     item(key = "empty-catalog") {
                         Row(
                             modifier = Modifier
@@ -134,19 +175,19 @@ fun HomeScreen(
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 Text(
-                                    text = "BIENVENUE DANS LILIWATCH",
+                                    text = "VOTRE ESPACE ANIME",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = LiliSecondary,
                                 )
                                 Text(
-                                    text = "Votre prochaine série commence ici",
+                                    text = "Les tendances confirmées apparaîtront ici",
                                     style = MaterialTheme.typography.headlineMedium,
                                     color = LiliTextPrimary,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = "Recherchez un titre pour consulter sa fiche et les saisons confirmées au catalogue.",
+                                    text = "Les sélections affichées ici sont vérifiées dans le catalogue Anime-Sama. Lancez une recherche pour commencer.",
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = LiliTextSecondary,
                                     maxLines = 2,
@@ -272,6 +313,7 @@ private fun HomeTopBar(
 @Composable
 private fun HeroBanner(
     anime: Anime,
+    isCatalogConfirmed: Boolean,
     onOpenDetails: () -> Unit,
 ) {
     val metadata = buildList {
@@ -283,52 +325,98 @@ private fun HeroBanner(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(320.dp)
+            .height(360.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(LiliSurface),
-        contentAlignment = Alignment.TopStart,
     ) {
+        val backdrop = anime.backdropUrl ?: anime.posterUrl ?: anime.catalogPosterUrl
+        if (!backdrop.isNullOrBlank()) {
+            AsyncImage(
+                model = backdrop,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            AnimeArtwork(anime = anime, modifier = Modifier.fillMaxSize())
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        0f to Color.Black.copy(alpha = 0.96f),
+                        0.42f to Color.Black.copy(alpha = 0.82f),
+                        0.78f to Color.Black.copy(alpha = 0.28f),
+                        1f to Color.Black.copy(alpha = 0.08f),
+                    ),
+                ),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.28f)),
+                    ),
+                ),
+        )
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(22.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = 34.dp, vertical = 28.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom,
         ) {
             Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .weight(1f)
+                    .padding(end = 24.dp),
+                verticalArrangement = Arrangement.Center,
             ) {
                 Text(
-                    text = "DISPONIBLE AU CATALOGUE",
+                    text = if (isCatalogConfirmed) {
+                        "À LA UNE · DISPONIBILITÉ CONFIRMÉE"
+                    } else {
+                        "RÉCEMMENT CONSULTÉ"
+                    },
                     style = MaterialTheme.typography.labelLarge,
                     color = LiliSecondary,
                 )
+                Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = anime.title,
-                    style = MaterialTheme.typography.displaySmall,
-                    color = LiliTextPrimary,
-                    maxLines = 1,
+                    style = MaterialTheme.typography.displaySmall.copy(
+                        fontSize = 42.sp,
+                        lineHeight = 48.sp,
+                    ),
+                    color = Color.White,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (metadata.isNotBlank()) {
                     Text(
                         text = metadata,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = LiliTextMuted,
+                        color = Color.White.copy(alpha = 0.76f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                Spacer(modifier = Modifier.height(8.dp))
+                AnimeRatingStars(rating = anime.rating, source = anime.ratingSource)
                 anime.synopsis?.takeIf(String::isNotBlank)?.let { synopsis ->
                     Text(
                         text = synopsis,
                         style = MaterialTheme.typography.bodyLarge,
-                        color = LiliTextSecondary,
-                        maxLines = 3,
+                        color = Color.White.copy(alpha = 0.82f),
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 8.dp),
                     )
                 }
+                Spacer(modifier = Modifier.height(14.dp))
                 Button(
                     onClick = onOpenDetails,
                     shape = ButtonDefaults.shape(shape = RoundedCornerShape(12.dp)),
@@ -342,13 +430,23 @@ private fun HeroBanner(
                     Text("Voir la fiche", style = MaterialTheme.typography.labelLarge)
                 }
             }
-            AnimeArtwork(
-                anime = anime,
+            Box(
                 modifier = Modifier
-                    .width(190.dp)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(14.dp)),
-            )
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.42f))
+                    .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(50))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = if (isCatalogConfirmed) {
+                        "Catalogue confirmé"
+                    } else {
+                        "Disponibilité à vérifier"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                )
+            }
         }
     }
 }
@@ -357,6 +455,7 @@ private fun HeroBanner(
 private fun CatalogShelf(
     title: String,
     items: List<Anime>,
+    statusLabel: String? = null,
     onAnimeSelected: (String) -> Unit,
     onFocused: (Anime) -> Unit,
 ) {
@@ -397,6 +496,7 @@ private fun CatalogShelf(
                     anime = anime,
                     onClick = { onAnimeSelected(anime.id) },
                     onFocused = { onFocused(anime) },
+                    statusLabel = statusLabel,
                 )
             }
         }

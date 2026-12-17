@@ -119,13 +119,15 @@ Statut : terminé
 
 ### Étape 6 — Lecture intégrée
 
-Statut : écran Media3 conservé; lecture SAF d’un fichier local câblée mais pas encore validée sur TV. Aucun fournisseur de streaming en ligne n’est actuellement connecté.
+Statut : fournisseur Anime-Sama réintégré et raccordé à Media3/WebView; tests automatisés réussis. Lecture réelle en ligne et lecture SAF sur TV non validées dans cette itération.
 
 - Media3 / ExoPlayer ajouté
 - WebView alternative conservée
-- Le résolveur de flux Anime-Sama non documenté a été supprimé; toute future source en ligne nécessite une autorisation et des conditions d’utilisation vérifiées
+- Le flux Anime-Sama restauré liste les lecteurs réellement déclarés sur la saison, résout uniquement la référence choisie et n’ajoute aucun fournisseur Streambert
+- Le propriétaire du projet déclare que son autorisation couvre la résolution directe des sources renvoyées par ces lecteurs Anime-Sama; cette portée ne s’étend pas à d’autres hosters
+- Aucun contournement de DRM, CAPTCHA, authentification, paywall ou autre contrôle d’accès
 - Sélecteur SAF initié par l’utilisateur pour ouvrir une vidéo locale avec Media3; aucun parcours automatique des dossiers et aucun droit URI persistant
-- Le choix de lecteur affiche explicitement l’absence de fournisseur en ligne; aucun flux d’exemple n’est utilisé
+- Le choix de lecteur affiche le chargement, les lecteurs réellement présents, les erreurs/réessais et l’option vidéo locale; aucun flux d’exemple n’est utilisé
 - Aucun flux réel enregistré en base
 - Aucun fichier vidéo téléchargé ou hébergé
 - Commandes -10 s, +30 s, pause et reprise disponibles dans le player Media3
@@ -138,7 +140,7 @@ Statut : écran Media3 conservé; lecture SAF d’un fichier local câblée mais
 - Animation de chargement partagée pour recherche, fiche, saisons/épisodes, images et pages WebView; reprise possible après erreur de chargement des épisodes
 - Commande centrale lecture/pause de taille réduite et strictement centrée; emplacements symétriques maintenus pour les épisodes adjacents absents
 - Aucune option de sous-titres (ils sont incrustés dans la vidéo); pas de saut d’intro sans marqueurs de temps de catalogue
-- La route Media3 utilise l’URI `content://` choisi par l’utilisateur; aucune URL de lecture distante n’est résolue ou simulée
+- Media3 reçoit uniquement l’URL média retournée et validée par le fournisseur Anime-Sama; une page lecteur réellement retournée peut être ouverte dans WebView
 - Mode Vivid local non destructif
 - Barre de progression affichant la position courante et la durée totale
 - WebView avec message si la page reste vide ou ne charge pas
@@ -153,7 +155,7 @@ Statut : écran Media3 conservé; lecture SAF d’un fichier local câblée mais
 - Autoplay Media3 activé dès la préparation
 - Tentative d’autoplay WebView uniquement sur les pages qui le permettent; non garantie
 - Une validation historique du composant Media3 sur un HLS de test a actionné Pause, Vivid et une qualité au D-pad; cela ne valide pas une source de streaming actuelle de l’application
-- Aucun parcours depuis un épisode catalogue vers un fournisseur de streaming n’est actif
+- Le parcours épisode → choix du lecteur → résolution de source est câblé; le démarrage d’un flux réel sur TV reste à valider
 - Le build a été validé; le parcours SAF jusqu’à la lecture locale et le focus D-pad restent à tester sur TV
 - Les captures ADB du test HLS ont une zone vidéo noire; elles ne permettent pas de confirmer si le rendu des images est visible à l’écran ou seulement absent de la capture
 

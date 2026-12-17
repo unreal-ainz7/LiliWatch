@@ -23,18 +23,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.tv.material3.MaterialTheme
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
-import com.liliwatch.tv.ui.theme.LiliPrimary
+import com.liliwatch.tv.ui.theme.LiliSecondary
 import com.liliwatch.tv.ui.theme.LiliSurfaceVariant
 import com.liliwatch.tv.ui.theme.LiliTextSecondary
+import com.liliwatch.tv.ui.theme.LiliTypographyTokens
 
 @Composable
 fun LiliLoadingIndicator(
     label: String? = null,
     modifier: Modifier = Modifier,
-    tint: Color = LiliPrimary,
+    tint: Color = LiliSecondary,
 ) {
     val transition = rememberInfiniteTransition(label = "lili-loading")
     val rotation by transition.animateFloat(
@@ -68,7 +68,7 @@ fun LiliLoadingIndicator(
             Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodyMedium,
+                style = LiliTypographyTokens.secondary,
                 color = LiliTextSecondary,
             )
         }

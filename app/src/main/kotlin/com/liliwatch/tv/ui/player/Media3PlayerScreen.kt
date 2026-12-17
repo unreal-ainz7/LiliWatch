@@ -126,8 +126,11 @@ fun Media3PlayerScreen(
     var availableResolutions by remember { mutableStateOf<List<VideoQuality>>(emptyList()) }
     var availableAudioTracks by remember { mutableStateOf<List<AudioTrackOption>>(emptyList()) }
     var selectedAudioTrack by remember { mutableStateOf<String?>(null) }
+    var availableSubtitleTracks by remember { mutableStateOf<List<SubtitleTrackOption>>(emptyList()) }
+    var selectedSubtitleTrack by remember { mutableStateOf<String?>(null) }
     var resolutionMessage by remember { mutableStateOf<String?>(null) }
     var selectedSpeed by remember(streamUrl) { mutableStateOf(1f) }
+    var seekStepSeconds by remember(streamUrl) { mutableIntStateOf(5) }
     var isPlaying by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(true) }
     var isEnded by remember { mutableStateOf(false) }
@@ -162,6 +165,9 @@ fun Media3PlayerScreen(
                     availableResolutions = videoQualities(tracks)
                     availableAudioTracks = audioTrackOptions(tracks)
                     selectedAudioTrack = availableAudioTracks.firstOrNull { it.selected }?.label
+                    availableSubtitleTracks = subtitleTrackOptions(tracks)
+                    selectedSubtitleTrack =
+                        availableSubtitleTracks.firstOrNull { it.selected }?.label
                     tracks.selectedVideoHeight()?.let { height ->
                         resolutionLabel = "${height}p"
                     }
@@ -270,14 +276,17 @@ fun Media3PlayerScreen(
                             }
                             KeyEvent.KEYCODE_DPAD_LEFT,
                             KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                                mediaPlayer.seekTo((mediaPlayer.currentPosition - 5_000L).coerceAtLeast(0L))
+                                mediaPlayer.seekTo(
+                                    (mediaPlayer.currentPosition - seekStepSeconds * 1_000L)
+                                        .coerceAtLeast(0L),
+                                )
                                 revealControls()
                                 true
                             }
                             KeyEvent.KEYCODE_DPAD_RIGHT,
                             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
                                 mediaPlayer.seekTo(
-                                    (mediaPlayer.currentPosition + 5_000L)
+                                    (mediaPlayer.currentPosition + seekStepSeconds * 1_000L)
                                         .coerceAtMost(mediaPlayer.duration.coerceAtLeast(0L)),
                                 )
                                 revealControls()
@@ -393,6 +402,7 @@ fun Media3PlayerScreen(
                 isPlaying = isPlaying,
                 resolutionLabel = resolutionLabel,
                 selectedResolution = selectedResolution,
+                seekStepSeconds = seekStepSeconds,
                 onSeekTo = player::seekTo,
                 onInteraction = { controlsInteraction++ },
                 onPlayPause = {
@@ -400,12 +410,14 @@ fun Media3PlayerScreen(
                     revealControls()
                 },
                 onRewind = {
-                    player.seekTo((player.currentPosition - 5_000L).coerceAtLeast(0L))
+                    player.seekTo(
+                        (player.currentPosition - seekStepSeconds * 1_000L).coerceAtLeast(0L),
+                    )
                     revealControls()
                 },
                 onForward = {
                     player.seekTo(
-                        (player.currentPosition + 5_000L)
+                        (player.currentPosition + seekStepSeconds * 1_000L)
                             .coerceAtMost(player.duration.coerceAtLeast(0L)),
                     )
                     revealControls()
@@ -455,7 +467,10 @@ fun Media3PlayerScreen(
                     availableResolutions = availableResolutions,
                     availableAudioTracks = availableAudioTracks,
                     selectedAudioTrack = selectedAudioTrack,
+                    availableSubtitleTracks = availableSubtitleTracks,
+                    selectedSubtitleTrack = selectedSubtitleTrack,
                     selectedSpeed = selectedSpeed,
+                    seekStepSeconds = seekStepSeconds,
                     vividMode = vividMode,
                     resolutionMessage = resolutionMessage,
                     onClose = { settingsVisible = false },
@@ -499,6 +514,31 @@ fun Media3PlayerScreen(
                         selectedAudioTrack = audioTrack.label
                         controlsInteraction++
                     },
+                    onSubtitleTrackSelected = { subtitleTrack ->
+                        val parameters = player.trackSelectionParameters
+                            .buildUpon()
+                            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                        if (subtitleTrack == null) {
+                            parameters.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                            selectedSubtitleTrack = null
+                        } else {
+                            parameters
+                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                .setOverrideForType(
+                                    TrackSelectionOverride(
+                                        subtitleTrack.group,
+                                        subtitleTrack.trackIndex,
+                                    ),
+                                )
+                            selectedSubtitleTrack = subtitleTrack.label
+                        }
+                        player.trackSelectionParameters = parameters.build()
+                        controlsInteraction++
+                    },
+                    onSeekStepSelected = { seconds ->
+                        seekStepSeconds = seconds
+                        controlsInteraction++
+                    },
                     onPreviousEpisode = onPreviousEpisode,
                     onNextEpisode = onNextEpisode,
                     focusRequester = settingsContentFocusRequester,
@@ -537,6 +577,7 @@ private fun PlaybackControls(
     isPlaying: Boolean,
     resolutionLabel: String,
     selectedResolution: String,
+    seekStepSeconds: Int,
     onSeekTo: (Long) -> Unit,
     onInteraction: () -> Unit,
     onPlayPause: () -> Unit,
@@ -573,6 +614,7 @@ private fun PlaybackControls(
                 PlaybackTimeline(
                     positionMs = positionMs,
                     durationMs = durationMs,
+                    seekStepSeconds = seekStepSeconds,
                     onSeekTo = onSeekTo,
                     onInteraction = onInteraction,
                     modifier = Modifier.weight(1f),
@@ -619,8 +661,8 @@ private fun PlaybackControls(
                         Spacer(Modifier.size(if (compact) 34.dp else 42.dp))
                     }
                     PlayerIconButton(
-                        glyph = "−5",
-                        label = "Reculer de 5 secondes",
+                        glyph = "−$seekStepSeconds",
+                        label = "Reculer de $seekStepSeconds secondes",
                         compact = compact,
                         onFocused = onInteraction,
                         onClick = onRewind,
@@ -635,8 +677,8 @@ private fun PlaybackControls(
                         onClick = onPlayPause,
                     )
                     PlayerIconButton(
-                        glyph = "+5",
-                        label = "Avancer de 5 secondes",
+                        glyph = "+$seekStepSeconds",
+                        label = "Avancer de $seekStepSeconds secondes",
                         compact = compact,
                         onFocused = onInteraction,
                         onClick = onForward,
@@ -691,6 +733,7 @@ private fun PlaybackControls(
 private fun PlaybackTimeline(
     positionMs: Long,
     durationMs: Long,
+    seekStepSeconds: Int,
     onSeekTo: (Long) -> Unit,
     onInteraction: () -> Unit,
     modifier: Modifier = Modifier,
@@ -706,7 +749,7 @@ private fun PlaybackTimeline(
                 if (event.type != KeyEventType.KeyDown || durationMs <= 0L) {
                     return@onKeyEvent false
                 }
-                val stepMs = (durationMs / 100).coerceAtLeast(5_000L)
+                val stepMs = seekStepSeconds.coerceAtLeast(1).toLong() * 1_000L
                 val target = when (event.nativeKeyEvent.keyCode) {
                     KeyEvent.KEYCODE_DPAD_LEFT -> (positionMs - stepMs).coerceAtLeast(0L)
                     KeyEvent.KEYCODE_DPAD_RIGHT -> (positionMs + stepMs).coerceAtMost(durationMs)
@@ -944,12 +987,17 @@ private fun PlaybackSettingsPanel(
     availableResolutions: List<VideoQuality>,
     availableAudioTracks: List<AudioTrackOption>,
     selectedAudioTrack: String?,
+    availableSubtitleTracks: List<SubtitleTrackOption>,
+    selectedSubtitleTrack: String?,
     selectedSpeed: Float,
+    seekStepSeconds: Int,
     vividMode: Boolean,
     resolutionMessage: String?,
     onClose: () -> Unit,
     onSpeedSelected: (Float) -> Unit,
     onAudioTrackSelected: (AudioTrackOption) -> Unit,
+    onSubtitleTrackSelected: (SubtitleTrackOption?) -> Unit,
+    onSeekStepSelected: (Int) -> Unit,
     onVividToggle: () -> Unit,
     onQualitySelected: (String) -> Unit,
     onPreviousEpisode: (() -> Unit)?,
@@ -1014,6 +1062,19 @@ private fun PlaybackSettingsPanel(
             }
         }
 
+        SettingsSection("Saut de navigation") {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(5, 10, 30).forEach { seconds ->
+                    SettingsOption(
+                        text = "${seconds}s",
+                        selected = seekStepSeconds == seconds,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onSeekStepSelected(seconds) },
+                    )
+                }
+            }
+        }
+
         if (availableAudioTracks.size > 1) {
             SettingsSection("Piste audio") {
                 availableAudioTracks.forEach { track ->
@@ -1021,6 +1082,29 @@ private fun PlaybackSettingsPanel(
                         text = track.label,
                         selected = selectedAudioTrack == track.label,
                         onClick = { onAudioTrackSelected(track) },
+                    )
+                }
+            }
+        }
+
+        SettingsSection("Sous-titres") {
+            SettingsOption(
+                text = "Désactivés",
+                selected = selectedSubtitleTrack == null,
+                onClick = { onSubtitleTrackSelected(null) },
+            )
+            if (availableSubtitleTracks.isEmpty()) {
+                Text(
+                    "Aucune piste de sous-titres disponible pour ce fichier.",
+                    color = PlayerMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            } else {
+                availableSubtitleTracks.forEach { track ->
+                    SettingsOption(
+                        text = track.label,
+                        selected = selectedSubtitleTrack == track.label,
+                        onClick = { onSubtitleTrackSelected(track) },
                     )
                 }
             }
@@ -1205,6 +1289,13 @@ private data class AudioTrackOption(
     val selected: Boolean,
 )
 
+private data class SubtitleTrackOption(
+    val group: TrackGroup,
+    val trackIndex: Int,
+    val label: String,
+    val selected: Boolean,
+)
+
 private fun audioTrackOptions(tracks: Tracks): List<AudioTrackOption> =
     tracks.groups
         .filter { it.type == C.TRACK_TYPE_AUDIO && it.isSupported }
@@ -1218,6 +1309,27 @@ private fun audioTrackOptions(tracks: Tracks): List<AudioTrackOption> =
                         ?.takeIf { it.isNotBlank() && it != "und" }
                     ?: "Piste audio ${trackIndex + 1}"
                 AudioTrackOption(
+                    group = group.mediaTrackGroup,
+                    trackIndex = trackIndex,
+                    label = label,
+                    selected = group.isTrackSelected(trackIndex),
+                )
+            }
+        }
+
+private fun subtitleTrackOptions(tracks: Tracks): List<SubtitleTrackOption> =
+    tracks.groups
+        .filter { it.type == C.TRACK_TYPE_TEXT && it.isSupported }
+        .flatMap { group ->
+            (0 until group.length).mapNotNull { trackIndex ->
+                if (!group.isTrackSupported(trackIndex)) return@mapNotNull null
+                val format = group.getTrackFormat(trackIndex)
+                val label = format.label
+                    ?.takeIf(String::isNotBlank)
+                    ?: format.language
+                        ?.takeIf { it.isNotBlank() && it != "und" }
+                    ?: "Sous-titres ${trackIndex + 1}"
+                SubtitleTrackOption(
                     group = group.mediaTrackGroup,
                     trackIndex = trackIndex,
                     label = label,

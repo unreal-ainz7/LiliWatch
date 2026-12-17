@@ -48,6 +48,7 @@ import com.liliwatch.tv.domain.model.Anime
 import com.liliwatch.tv.domain.model.catalogVersionOption
 import com.liliwatch.tv.ui.components.GenrePill
 import com.liliwatch.tv.ui.components.AnimeArtwork
+import com.liliwatch.tv.ui.components.AnimeRatingStars
 import com.liliwatch.tv.ui.components.LiliLoadingIndicator
 import com.liliwatch.tv.ui.components.TvScreenHeader
 import com.liliwatch.tv.ui.theme.LiliBackground
@@ -227,6 +228,11 @@ fun DetailsScreen(
                             GenrePill(text = genre, accentColor = anime.accentColor)
                         }
                     }
+                    AnimeRatingStars(
+                        rating = anime.rating ?: metadata?.averageRating,
+                        source = anime.ratingSource
+                            ?: if (metadata?.averageRating != null) "Kitsu" else null,
+                    )
 
                     val alternativeTitles = metadata?.alternativeTitles
                         ?.takeIf { it.isNotEmpty() }

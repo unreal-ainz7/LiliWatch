@@ -428,6 +428,17 @@ class AnimeSamaHtmlConnectorTest {
     }
 
     @Test
+    fun doesNotTruncateParsedSearchResultsAfterThirtyEntries() {
+        val html = (1..35).joinToString(separator = "\n") { number ->
+            """<a href="/catalogue/title-$number/"><h3>Title $number</h3></a>"""
+        }
+
+        val entries = parseAnimeSamaSearchResults(html, "https://anime-sama.tv")
+
+        assertEquals(35, entries.size)
+    }
+
+    @Test
     fun canonicalizesAnimeSamaSearchUrlsWithoutTrailingSlash() {
         val entries = parseAnimeSamaSearchResults(
             html = """

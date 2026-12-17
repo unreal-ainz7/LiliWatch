@@ -34,6 +34,9 @@ interface MetadataProvider {
     suspend fun episodes(kitsuId: String): List<KitsuEpisodeMetadata> = emptyList()
 }
 
+internal class KitsuHttpException(val statusCode: Int) :
+    IOException("Kitsu returned HTTP $statusCode.")
+
 class PlaceholderMetadataProvider : MetadataProvider {
     override val sourceName: String = "DemoMetadata (V1 Kitsu non active)"
     override suspend fun search(title: String): KitsuMetadata? = null
@@ -149,7 +152,7 @@ class KitsuMetadataProvider(
 
         return execute(request).use { response ->
             if (!response.isSuccessful) {
-                throw IOException("Kitsu returned HTTP ${response.code}.")
+                throw KitsuHttpException(response.code)
             }
             val body = response.body?.string()
                 ?.takeIf { it.isNotBlank() }
@@ -224,7 +227,7 @@ class KitsuMetadataProvider(
             .build()
         val page = execute(request).use { response ->
             if (!response.isSuccessful) {
-                throw IOException("Kitsu returned HTTP ${response.code}.")
+                throw KitsuHttpException(response.code)
             }
             val body = response.body?.string()
                 ?.takeIf(String::isNotBlank)

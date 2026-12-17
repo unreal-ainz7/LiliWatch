@@ -1,6 +1,6 @@
 # Playback provider policy
 
-Reviewed: 2026-12-15.
+Reviewed: 2026-12-17.
 
 ## Separate availability facts
 
@@ -23,21 +23,35 @@ catalog connector. That does not establish permission to play any video.
 - Home and the player-selection UI state that no authorized online playback
   provider is configured. Both offer a user-initiated Storage Access Framework
   picker for local video files and send the selected URI directly to Media3.
-- The undocumented Anime-Sama reader/stream resolver has been removed. No
-  catalog-site playback extraction is implemented.
-- Media3 and WebView UI components remain in the project. Their presence does
-  not mean a playback provider is integrated or validated.
+- `AnimeSamaPlaybackProvider` is integrated for the narrow Anime-Sama reader
+  flow restored from the project backup. It lists only reader references
+  present in the selected season page, resolves the selected reference through
+  the backup's `api/lien.php` path, and accepts only returned HTTP(S) reader
+  URLs or `.mp4`/`.m3u8` media URLs.
+- The project owner reports that authorization covers direct resolution from
+  the reader hosts returned by this Anime-Sama flow. This is a user-provided
+  authorization statement, not an independent verification or a blanket
+  approval for other hosters, including Streambert's sources.
+- Direct media URLs are passed to Media3. If the returned reader page does not
+  expose a recognized direct media URL, its actual returned page may be opened
+  in WebView; no substitute URL is created.
+- The provider does not bypass DRM, authentication, paywalls, CAPTCHA,
+  geographic restrictions or other access controls. It does not record or
+  download streams.
+- Media3 and WebView remain separate playback paths; their presence alone is
+  not proof that a source is reachable or playback works end to end.
 - Local playback uses the picker-granted read access for the current playback
   session; the app does not scan folders or persist the URI permission.
 
 ## Allowed future providers
 
-Consider only documented/licensed integrations with appropriate developer
+For Anime-Sama, stay within the owner-reported authorization and exact reader
+resolution flow above; do not extend it to additional providers or hosters.
+For any new provider, use documented/licensed integrations with appropriate
 authorization, official embeds where terms allow in-app use, public-domain or
 openly licensed media, and user-selected local files. Record provider
-attribution and terms. Resolve playback only through the provider's documented
-method; never bypass DRM, authentication, paywalls, CAPTCHA, geographic
-restrictions or other access controls.
+attribution and terms. Never bypass DRM, authentication, paywalls, CAPTCHA,
+geographic restrictions or other access controls.
 
 For local files, use a user-initiated Storage Access Framework picker and
 Media3. Do not scan unrelated folders, upload media or persist access beyond

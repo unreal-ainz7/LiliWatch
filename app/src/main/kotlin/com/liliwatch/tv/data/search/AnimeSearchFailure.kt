@@ -1,6 +1,7 @@
 package com.liliwatch.tv.data.search
 
 import com.liliwatch.tv.data.catalog.AnimeSamaHttpException
+import com.liliwatch.tv.data.metadata.KitsuHttpException
 import kotlinx.serialization.SerializationException
 import java.io.InterruptedIOException
 import java.net.UnknownHostException
@@ -47,6 +48,17 @@ internal fun Throwable.toAnimeSamaSearchFailure(): AnimeSearchFailure = when (th
 }
 
 internal fun Throwable.toKitsuSearchFailure(): AnimeSearchFailure {
+    if (this is KitsuHttpException) {
+        return AnimeSearchFailure(
+            kind = AnimeSearchFailureKind.HTTP,
+            message = when {
+                statusCode == 429 -> "Kitsu limite les requêtes. Réessaie dans un instant."
+                statusCode >= 500 -> "Kitsu est temporairement indisponible."
+                else -> "Kitsu a refusé la requête."
+            },
+            httpStatus = statusCode,
+        )
+    }
     val kind = when (this) {
         is InterruptedIOException -> AnimeSearchFailureKind.TIMEOUT
         is SerializationException -> AnimeSearchFailureKind.PARSING
