@@ -74,6 +74,7 @@ fun HomeScreen(
     recentlyViewed: List<Anime>,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenCatalog: () -> Unit = {},
     onOpenMyList: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
     onOpenLocalVideo: () -> Unit = {},
@@ -100,6 +101,7 @@ fun HomeScreen(
             onSelectHome = {},
             onSelectSearch = onOpenSearch,
             onSelectSettings = onOpenSettings,
+            onSelectCatalog = onOpenCatalog,
             onSelectList = onOpenMyList,
             onSelectHistory = onOpenHistory,
         )

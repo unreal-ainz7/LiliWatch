@@ -251,6 +251,7 @@ fun LiliWatchNavigation() {
                     recentlyViewed = recentlyViewed,
                     onOpenSearch = { switchTopLevel(SearchRoute) },
                     onOpenSettings = { switchTopLevel(SettingsRoute) },
+                    onOpenCatalog = { switchTopLevel(CatalogRoute) },
                     onOpenMyList = { switchTopLevel(MyListRoute) },
                     onOpenHistory = { switchTopLevel(HistoryRoute) },
                     onOpenLocalVideo = { openLocalVideoPicker() },
@@ -263,6 +264,7 @@ fun LiliWatchNavigation() {
                 SearchScreen(
                     onOpenHome = { switchTopLevel(HomeRoute) },
                     onOpenSettings = { switchTopLevel(SettingsRoute) },
+                    onOpenCatalog = { switchTopLevel(CatalogRoute) },
                     onBack = { backStack.removeLastOrNull() },
                     onAnimeSelected = { animeId ->
                         backStack.add(DetailsRoute(animeId))
@@ -315,6 +317,7 @@ fun LiliWatchNavigation() {
                     onOpenHome = { switchTopLevel(HomeRoute) },
                     onOpenSearch = { switchTopLevel(SearchRoute) },
                     onOpenSettings = { switchTopLevel(SettingsRoute) },
+                    onOpenCatalog = {},
                     onOpenMyList = { switchTopLevel(MyListRoute) },
                     onOpenHistory = { switchTopLevel(HistoryRoute) },
                     onBack = { backStack.removeLastOrNull() },
@@ -740,6 +743,7 @@ fun LiliWatchNavigation() {
                 SettingsScreen(
                     onOpenHome = { switchTopLevel(HomeRoute) },
                     onOpenSearch = { switchTopLevel(SearchRoute) },
+                    onOpenCatalog = { switchTopLevel(CatalogRoute) },
                     onBack = { backStack.removeLastOrNull() },
                     tmdbConfiguration = tmdbConfiguration,
                     onTestTmdbApiKey = tmdbConfigurationRepository::test,
@@ -754,6 +758,7 @@ fun LiliWatchNavigation() {
                     items = favoriteIds.mapNotNull { realCatalog[it] },
                     onOpenHome = { switchTopLevel(HomeRoute) },
                     onOpenSearch = { switchTopLevel(SearchRoute) },
+                    onOpenCatalog = { switchTopLevel(CatalogRoute) },
                     onOpenSettings = { switchTopLevel(SettingsRoute) },
                     onOpenMyList = {},
                     onOpenHistory = { switchTopLevel(HistoryRoute) },
@@ -768,6 +773,7 @@ fun LiliWatchNavigation() {
                     historyViewedAtByAnimeId = historyViewedAt,
                     onOpenHome = { switchTopLevel(HomeRoute) },
                     onOpenSearch = { switchTopLevel(SearchRoute) },
+                    onOpenCatalog = { switchTopLevel(CatalogRoute) },
                     onOpenSettings = { switchTopLevel(SettingsRoute) },
                     onOpenMyList = { switchTopLevel(MyListRoute) },
                     onOpenHistory = {},

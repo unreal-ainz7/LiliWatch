@@ -56,6 +56,7 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(
     onOpenHome: () -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenCatalog: () -> Unit,
     onBack: () -> Unit,
     tmdbConfiguration: TmdbApiConfigurationState,
     onTestTmdbApiKey: suspend (String) -> TmdbApiKeyValidation,
@@ -78,6 +79,7 @@ fun SettingsScreen(
             onSelectHome = onOpenHome,
             onSelectSearch = onOpenSearch,
             onSelectSettings = {},
+            onSelectCatalog = onOpenCatalog,
         )
 
         Column(

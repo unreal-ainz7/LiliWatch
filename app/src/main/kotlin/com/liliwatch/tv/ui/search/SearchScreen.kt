@@ -88,6 +88,7 @@ import kotlinx.serialization.SerializationException
 fun SearchScreen(
     onOpenHome: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenCatalog: () -> Unit,
     onBack: () -> Unit,
     onAnimeSelected: (String) -> Unit,
     onSearch: (String) -> kotlinx.coroutines.flow.Flow<AnimeSearchState>,
@@ -214,6 +215,7 @@ fun SearchScreen(
             onSelectHome = onOpenHome,
             onSelectSearch = {},
             onSelectSettings = onOpenSettings,
+            onSelectCatalog = onOpenCatalog,
         )
 
         Column(

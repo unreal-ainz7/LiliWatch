@@ -1,3 +1,9 @@
 <resources>
     <string name="app_name">LiliWatch</string>
+    <string name="navigation_home">Accueil</string>
+    <string name="navigation_search">Recherche</string>
+    <string name="navigation_catalog">Catalogue</string>
+    <string name="navigation_my_list">Ma liste</string>
+    <string name="navigation_history">Historique</string>
+    <string name="navigation_settings">Réglages</string>
 </resources>

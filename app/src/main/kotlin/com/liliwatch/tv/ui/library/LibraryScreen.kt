@@ -46,6 +46,7 @@ fun LibraryScreen(
     historyViewedAtByAnimeId: Map<String, Long> = emptyMap(),
     onOpenHome: () -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenCatalog: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenMyList: () -> Unit,
     onOpenHistory: () -> Unit,
@@ -57,6 +58,7 @@ fun LibraryScreen(
             onSelectHome = onOpenHome,
             onSelectSearch = onOpenSearch,
             onSelectSettings = onOpenSettings,
+            onSelectCatalog = onOpenCatalog,
             onSelectList = onOpenMyList,
             onSelectHistory = onOpenHistory,
         )

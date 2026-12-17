@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,11 +64,16 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
+import com.liliwatch.tv.R
 import com.liliwatch.tv.domain.model.Anime
 import com.liliwatch.tv.ui.theme.LiliBackground
+import com.liliwatch.tv.ui.theme.LiliDimens
 import com.liliwatch.tv.ui.theme.LiliFocusBorder
+import com.liliwatch.tv.ui.theme.LiliNavigationBackground
+import com.liliwatch.tv.ui.theme.LiliOnPrimary
 import com.liliwatch.tv.ui.theme.LiliPrimary
 import com.liliwatch.tv.ui.theme.LiliPrimaryContainer
+import com.liliwatch.tv.ui.theme.LiliSecondary
 import com.liliwatch.tv.ui.theme.LiliSubtleBorder
 import com.liliwatch.tv.ui.theme.LiliSurface
 import com.liliwatch.tv.ui.theme.LiliSurfaceElevated
@@ -75,6 +81,7 @@ import com.liliwatch.tv.ui.theme.LiliSurfaceVariant
 import com.liliwatch.tv.ui.theme.LiliTextMuted
 import com.liliwatch.tv.ui.theme.LiliTextPrimary
 import com.liliwatch.tv.ui.theme.LiliTextSecondary
+import com.liliwatch.tv.ui.theme.LiliTypographyTokens
 
 enum class RailDestination {
     HOME,
@@ -96,23 +103,18 @@ fun TvNavigationRail(
     onSelectSettings: () -> Unit,
     onSelectList: () -> Unit = {},
     onSelectHistory: () -> Unit = {},
+    onSelectCatalog: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var focusedDestination by remember { mutableStateOf<RailDestination?>(null) }
-    val railExpanded = focusedDestination != null
-    val railWidth by animateDpAsState(
-        targetValue = if (railExpanded) 164.dp else 68.dp,
-        animationSpec = tween(durationMillis = 180),
-        label = "navigation-rail-width",
-    )
+    val railExpanded = true
 
     Column(
         modifier = modifier
             .fillMaxHeight()
-            .width(railWidth)
-            .background(LiliSurface)
+            .width(LiliDimens.navigationWidth)
+            .background(LiliNavigationBackground)
             .border(width = 1.dp, color = LiliSubtleBorder.copy(alpha = 0.6f))
-            .padding(horizontal = 8.dp, vertical = 14.dp),
+            .padding(horizontal = 8.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -133,17 +135,15 @@ fun TvNavigationRail(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.PlayArrow,
-                        contentDescription = "LiliWatch",
-                        tint = Color.White,
+                        contentDescription = stringResource(R.string.app_name),
+                        tint = LiliOnPrimary,
                         modifier = Modifier.size(21.dp),
                     )
                 }
                 if (railExpanded) {
                     Text(
-                        text = "LiliWatch",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                        ),
+                        text = stringResource(R.string.app_name),
+                        style = LiliTypographyTokens.navigation.copy(fontWeight = FontWeight.Bold),
                         color = LiliTextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Clip,
@@ -157,62 +157,73 @@ fun TvNavigationRail(
             ) {
                 RailNavItem(
                     destination = RailDestination.HOME,
-                    label = "Accueil",
+                    label = stringResource(R.string.navigation_home),
                     expanded = railExpanded,
                     isSelected = selected == RailDestination.HOME,
                     onClick = onSelectHome,
-                    onFocusChanged = { focused ->
-                        if (focused) focusedDestination = RailDestination.HOME
-                        else if (focusedDestination == RailDestination.HOME) focusedDestination = null
-                    },
+                    onFocusChanged = {},
                 )
                 RailNavItem(
                     destination = RailDestination.SEARCH,
-                    label = "Rechercher",
+                    label = stringResource(R.string.navigation_search),
                     expanded = railExpanded,
                     isSelected = selected == RailDestination.SEARCH,
                     onClick = onSelectSearch,
-                    onFocusChanged = { focused ->
-                        if (focused) focusedDestination = RailDestination.SEARCH
-                        else if (focusedDestination == RailDestination.SEARCH) focusedDestination = null
-                    },
+                    onFocusChanged = {},
+                )
+                RailNavItem(
+                    destination = RailDestination.CATALOG,
+                    label = stringResource(R.string.navigation_catalog),
+                    expanded = railExpanded,
+                    isSelected = selected == RailDestination.CATALOG,
+                    onClick = onSelectCatalog,
+                    onFocusChanged = {},
                 )
                 RailNavItem(
                     destination = RailDestination.LIST,
-                    label = "Ma liste",
+                    label = stringResource(R.string.navigation_my_list),
                     expanded = railExpanded,
                     isSelected = selected == RailDestination.LIST,
                     onClick = onSelectList,
-                    onFocusChanged = { focused ->
-                        if (focused) focusedDestination = RailDestination.LIST
-                        else if (focusedDestination == RailDestination.LIST) focusedDestination = null
-                    },
+                    onFocusChanged = {},
                 )
                 RailNavItem(
                     destination = RailDestination.HISTORY,
-                    label = "Historique",
+                    label = stringResource(R.string.navigation_history),
                     expanded = railExpanded,
                     isSelected = selected == RailDestination.HISTORY,
                     onClick = onSelectHistory,
-                    onFocusChanged = { focused ->
-                        if (focused) focusedDestination = RailDestination.HISTORY
-                        else if (focusedDestination == RailDestination.HISTORY) focusedDestination = null
-                    },
+                    onFocusChanged = {},
                 )
                 RailNavItem(
                     destination = RailDestination.SETTINGS,
-                    label = "Réglages",
+                    label = stringResource(R.string.navigation_settings),
                     expanded = railExpanded,
                     isSelected = selected == RailDestination.SETTINGS,
                     onClick = onSelectSettings,
-                    onFocusChanged = { focused ->
-                        if (focused) focusedDestination = RailDestination.SETTINGS
-                        else if (focusedDestination == RailDestination.SETTINGS) focusedDestination = null
-                    },
+                    onFocusChanged = {},
                 )
             }
         }
     }
+}
+
+@Composable
+fun SideNav(
+    selected: RailDestination,
+    onSelect: (RailDestination) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    TvNavigationRail(
+        selected = selected,
+        onSelectHome = { onSelect(RailDestination.HOME) },
+        onSelectSearch = { onSelect(RailDestination.SEARCH) },
+        onSelectCatalog = { onSelect(RailDestination.CATALOG) },
+        onSelectList = { onSelect(RailDestination.LIST) },
+        onSelectHistory = { onSelect(RailDestination.HISTORY) },
+        onSelectSettings = { onSelect(RailDestination.SETTINGS) },
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -226,8 +237,8 @@ private fun RailNavItem(
 ) {
     var focused by remember { mutableStateOf(false) }
     val bgColor = when {
-        focused -> LiliPrimaryContainer
-        isSelected -> LiliSurfaceVariant
+        focused -> LiliSurfaceVariant
+        isSelected -> LiliSecondary.copy(alpha = 0.14f)
         else -> Color.Transparent
     }
 
@@ -235,21 +246,22 @@ private fun RailNavItem(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(64.dp)
+            .tvFocusable(RoundedCornerShape(16.dp))
             .onFocusChanged {
                 focused = it.isFocused
                 onFocusChanged(it.isFocused)
             },
-        shape = CardDefaults.shape(shape = RoundedCornerShape(10.dp)),
+        shape = CardDefaults.shape(shape = RoundedCornerShape(16.dp)),
         colors = CardDefaults.colors(
             containerColor = bgColor,
-            focusedContainerColor = LiliPrimaryContainer,
+            focusedContainerColor = LiliSurfaceVariant,
         ),
-        scale = CardDefaults.scale(focusedScale = 1.03f),
+        scale = CardDefaults.scale(focusedScale = 1f),
         border = CardDefaults.border(
             focusedBorder = Border(
-                border = BorderStroke(2.dp, LiliPrimary),
-                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(0.dp, Color.Transparent),
+                shape = RoundedCornerShape(16.dp),
             ),
         ),
     ) {
@@ -267,7 +279,7 @@ private fun RailNavItem(
             RailDestinationIcon(
                 destination = destination,
                 label = label,
-                tint = if (focused || isSelected) LiliTextPrimary else LiliTextSecondary,
+                tint = if (focused || isSelected) LiliSecondary else LiliTextSecondary,
             )
             AnimatedVisibility(
                 visible = expanded && (focused || isSelected),
@@ -276,10 +288,10 @@ private fun RailNavItem(
             ) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = LiliTextPrimary,
+                    style = LiliTypographyTokens.navigation,
+                    color = if (focused || isSelected) LiliSecondary else LiliTextSecondary,
                     maxLines = 1,
-                    overflow = TextOverflow.Clip,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -630,7 +642,7 @@ fun ArtworkNotFound(
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
+            style = LiliTypographyTokens.navigation,
             color = LiliTextMuted,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -651,32 +663,34 @@ fun AnimePosterCard(
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val footerBg = if (isFocused) LiliSurfaceVariant else LiliSurface
+    val cardShape = RoundedCornerShape(LiliDimens.cardRadius)
 
     Card(
         onClick = onClick,
         modifier = modifier
-            .width(170.dp)
-            .height(258.dp)
+            .width(LiliDimens.posterWidth)
+            .height(LiliDimens.posterHeight + 88.dp)
+            .tvFocusable(cardShape)
             .onFocusChanged { state ->
                 isFocused = state.isFocused
                 if (state.isFocused) {
                     onFocused?.invoke()
                 }
             },
-        shape = CardDefaults.shape(shape = RoundedCornerShape(8.dp)),
+        shape = CardDefaults.shape(shape = cardShape),
         colors = CardDefaults.colors(
             containerColor = footerBg,
             focusedContainerColor = LiliSurfaceVariant,
         ),
-        scale = CardDefaults.scale(focusedScale = 1.04f),
+        scale = CardDefaults.scale(focusedScale = 1f),
         border = CardDefaults.border(
             border = Border(
                 border = BorderStroke(1.dp, LiliSubtleBorder.copy(alpha = 0.6f)),
-                shape = RoundedCornerShape(8.dp),
+                shape = cardShape,
             ),
             focusedBorder = Border(
-                border = BorderStroke(2.5.dp, LiliFocusBorder),
-                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(0.dp, Color.Transparent),
+                shape = cardShape,
             ),
         ),
     ) {
@@ -684,7 +698,7 @@ fun AnimePosterCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(210.dp),
+                    .height(LiliDimens.posterHeight),
             ) {
                 AnimeArtwork(
                     anime = anime,
@@ -715,10 +729,7 @@ fun AnimePosterCard(
                         } else {
                             "Anime"
                         },
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
+                        style = LiliTypographyTokens.navigation,
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -726,10 +737,7 @@ fun AnimePosterCard(
                 }
                 Text(
                     text = anime.genres.firstOrNull().orEmpty(),
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
+                    style = LiliTypographyTokens.navigation,
                     color = Color.White.copy(alpha = 0.92f),
                     modifier = Modifier
                         .align(Alignment.BottomStart)
@@ -745,7 +753,7 @@ fun AnimePosterCard(
             ) {
                 Text(
                     text = anime.title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 18.sp),
+                    style = LiliTypographyTokens.secondary,
                     color = LiliTextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
